@@ -12,6 +12,14 @@ To preview locally, open `index.html` in a browser.
 
 
 
+## Branches & publishing
+
+- `dev` – work in progress, published at https://cr01ssant1.github.io/khcc-pilot/dev/
+- `Live` – the public site, published at https://cr01ssant1.github.io/khcc-pilot/
+
+Make changes on `dev`, push, and check them on the dev site. When happy, merge `dev` into `Live`.
+Publishing is done automatically by `.github/workflows/pages.yml` (see the Actions tab on GitHub).
+
 ## GIT links
 
   The website:                                                                                                                                                                                                
