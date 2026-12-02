@@ -1,0 +1,66 @@
+# Publishes the website to GitHub Pages.
+#
+#   Live branch -> https://cr01ssant1.github.io/khcc-pilot/
+#   dev branch  -> https://cr01ssant1.github.io/khcc-pilot/dev/
+#
+# Runs automatically whenever Live or dev is pushed (and can be run by hand
+# from the Actions tab). Each run always rebuilds BOTH versions, so pushing
+# one branch never removes the other from the site.
+#
+# One-time setup on GitHub: Settings -> Pages -> Source = "GitHub Actions".
+
+name: Publish site
+
+on:
+  push:
+    branches: [Live, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one publish at a time; a newer push replaces a waiting one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the Live branch
+        uses: actions/checkout@v4
+        with:
+          ref: Live
+          path: live
+
+      - name: Get the dev branch
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          path: dev
+
+      - name: Put Live at the root and dev in /dev/
+        run: |
+          mkdir site
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.idea' live/ site/
+          mkdir site/dev
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.idea' dev/ site/dev/
+
+      - name: Package the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
