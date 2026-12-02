@@ -74,7 +74,7 @@ a { color: var(--green-700); }
   border: 2px solid var(--gold-500);
   box-shadow: 0 0 0 2px var(--green-800), 0 2px 8px rgba(0, 0, 0, .35);
 }
-.brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+.brand-text { display: flex; flex-direction: column; gap: 3px; line-height: 1.1; }
 .brand-name { font-family: "Merriweather", serif; font-weight: 900; font-size: 1.2rem; }
 .brand-sub { font-size: .72rem; color: var(--gold-400); letter-spacing: .04em; }
 
