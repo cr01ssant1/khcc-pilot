@@ -58,8 +58,8 @@
         <div class="reg-done" id="reg-done" hidden tabindex="-1">
           <h2>Thank you – registration received</h2>
           <p id="reg-done-msg"></p>
-          <!-- TODO: placeholder Welfare Officer details (see also the card at the end of the form). -->
-          <p>Any questions? Contact our Club Welfare Officer, <strong>[Welfare Officer name]</strong>, at <a href="mailto:welfare@example.com">welfare@example.com</a> or <a href="tel:+447700900000">07700 900000</a>.</p>
+          <!-- Same contact as the "Questions" card at the end of the form. -->
+          <p>Any questions? Please contact <strong>Ross Watkins</strong> at <a href="mailto:Ross@example.com">Ross@example.com</a> or <a href="tel:+447700900000">+447700900000</a>.</p>
           <p class="small">This is a pilot form: details are not yet sent to the club automatically. Please print or save a copy (choose “Save as PDF”) and email it to the junior section, or bring it to training.</p>
           <div class="hero-actions">
             <button type="button" class="btn btn-green" id="reg-print">Print / save a copy</button>
@@ -92,12 +92,14 @@
                   <option>Year 1</option><option>Year 2</option><option>Year 3</option>
                   <option>Year 4</option><option>Year 5</option><option>Year 6</option>
                   <option>Year 7</option><option>Year 8</option><option>Year 9</option>
-                  <option>Year 10</option><option>Year 11</option><option>Year 12</option>
-                  <option>Year 13</option><option>Left school</option>
+                  <option>Year 10</option><option>Year 11</option>
                 </select>
               </label>
-              <label class="span-2">Parent or legal guardian's full name <span class="req">*</span>
+              <label>Parent or legal guardian's full name <span class="req">*</span>
                 <input type="text" name="parent_name" required autocomplete="name">
+              </label>
+              <label>Relationship to the child
+                <input type="text" name="parent_relationship" placeholder="e.g. mother, father, legal guardian">
               </label>
               <label class="span-2">Home address <span class="req">*</span>
                 <textarea name="address" rows="3" required autocomplete="street-address"></textarea>
@@ -367,13 +369,12 @@
             </div>
           </fieldset>
 
-          <!-- TODO: placeholder Welfare Officer details. Replace the name, email and phone here AND in the thank-you message above. -->
+          <!-- Contact for questions about the form. Also used in the thank-you message above. -->
           <aside class="welfare-card" aria-labelledby="welfare-heading">
-            <h2 id="welfare-heading">Questions or concerns?</h2>
-            <p>Our Club Welfare Officer is here to help with any questions about this form, or any concern about a young player's safety or wellbeing.</p>
+            <h2 id="welfare-heading">Questions</h2>
+            <p>Please contact Ross Watkins</p>
             <p class="welfare-contact">
-              <strong>[Welfare Officer name]</strong>, Club Welfare Officer<br>
-              <a href="mailto:welfare@example.com">welfare@example.com</a> · <a href="tel:+447700900000">07700 900000</a>
+              <a href="mailto:Ross@example.com">Ross@example.com</a> · <a href="tel:+447700900000">+447700900000</a>
             </p>
           </aside>
 
