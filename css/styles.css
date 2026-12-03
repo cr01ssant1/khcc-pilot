@@ -408,6 +408,7 @@ address { font-style: normal; margin-bottom: 1rem; line-height: 1.7; }
 .welfare-card p { font-size: .93rem; color: var(--muted); }
 .welfare-card .welfare-contact { color: var(--ink); margin: 0; line-height: 1.7; }
 .welfare-card a { font-weight: 600; }
+.welfare-concerns { margin-top: 1.5rem; }
 @media (max-width: 640px) { .welfare-card { padding: 1.2rem 1.1rem; } }
 
 /* Optional second parent / emergency contact */
