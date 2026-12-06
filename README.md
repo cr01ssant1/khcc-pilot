@@ -20,6 +20,15 @@ To preview locally, open `index.html` in a browser.
 Make changes on `dev`, push, and check them on the dev site. When happy, merge `dev` into `Live`.
 Publishing is done automatically by `.github/workflows/pages.yml` (see the Actions tab on GitHub).
 
+## Cloudflare
+
+The site is also deployed to Cloudflare (Workers), connected to this GitHub repo:
+
+- `Live` – production, https://khcc-pilot.toggle-envies-3b.workers.dev
+- `dev` – preview, https://dev-khcc-pilot.toggle-envies-3b.workers.dev (needs "Enable Preview Builds" ticked in the Worker's Build settings)
+
+Settings are in `wrangler.jsonc`. Files that must not be published (docs, IDE settings, etc.) are listed in `.assetsignore` – add any new non-website files there.
+
 ## GIT links
 
   The website:                                                                                                                                                                                                

@@ -1,0 +1,14 @@
+// Cloudflare settings for the website (Workers static assets).
+// Live branch -> production; other branches (e.g. dev) -> preview URLs.
+// Files that must NOT be published are listed in .assetsignore.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "khcc-pilot",
+  "compatibility_date": "2026-12-01",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "."
+  }
+}
