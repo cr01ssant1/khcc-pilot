@@ -10,5 +10,8 @@
   },
   "assets": {
     "directory": "."
-  }
+  },
+  // Settings for preview builds of non-Live branches (e.g. dev).
+  // Empty for now; preview-only bindings (e.g. a test database) go here.
+  "previews": {}
 }
