@@ -1,0 +1,13 @@
+# Files Cloudflare must not publish as part of the website.
+# Same syntax as .gitignore. Everything else in the repo is served.
+.git/
+.github/
+.idea/
+.wrangler/
+node_modules/
+dist/
+docs/
+README.md
+.gitignore
+.assetsignore
+wrangler.jsonc

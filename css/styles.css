@@ -74,7 +74,7 @@ a { color: var(--green-700); }
   border: 2px solid var(--gold-500);
   box-shadow: 0 0 0 2px var(--green-800), 0 2px 8px rgba(0, 0, 0, .35);
 }
-.brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+.brand-text { display: flex; flex-direction: column; gap: 3px; line-height: 1.1; }
 .brand-name { font-family: "Merriweather", serif; font-weight: 900; font-size: 1.2rem; }
 .brand-sub { font-size: .72rem; color: var(--gold-400); letter-spacing: .04em; }
 
@@ -408,6 +408,7 @@ address { font-style: normal; margin-bottom: 1rem; line-height: 1.7; }
 .welfare-card p { font-size: .93rem; color: var(--muted); }
 .welfare-card .welfare-contact { color: var(--ink); margin: 0; line-height: 1.7; }
 .welfare-card a { font-weight: 600; }
+.welfare-concerns { margin-top: 6rem; } /* roughly a 4-line gap, to set it apart from the form */
 @media (max-width: 640px) { .welfare-card { padding: 1.2rem 1.1rem; } }
 
 /* Optional second parent / emergency contact */

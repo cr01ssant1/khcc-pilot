@@ -1,1 +1,5 @@
 docs/KHCC - Player Profile Form V8 030221_SHORT.docx
+
+.wrangler/
+node_modules/
+dist/

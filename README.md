@@ -4,29 +4,41 @@ Keymer & Hassocks Cricket Club (est. 1896).
 
 Pilot website for the cricket club. Plain HTML/CSS/JS – no build step.
 
-- `index.html` – page content
+- `index.html` – home page content
+- `junior-registration.html` – junior registration form (`js/junior-registration.js` for its behaviour)
 - `css/styles.css` – styling (green & gold colours are defined at the top)
 - `js/main.js` – fixtures & results data (edit the lists at the top), menu and form behaviour
+- `docs/` – notes and plans (not published on the website)
 
 To preview locally, open `index.html` in a browser.
 
+## Websites
 
+| Branch | Site | Address |
+|---|---|---|
+| `Live` | Public site | https://khcc-pilot.toggle-envies-3b.workers.dev |
+| `dev` | Work in progress | https://dev-khcc-pilot.toggle-envies-3b.workers.dev |
 
-## Branches & publishing
+The registration form is at `/junior-registration` on either site.
 
-- `dev` – work in progress, published at https://cr01ssant1.github.io/khcc-pilot/dev/
-- `Live` – the public site, published at https://cr01ssant1.github.io/khcc-pilot/
+## Making changes
 
-Make changes on `dev`, push, and check them on the dev site. When happy, merge `dev` into `Live`.
-Publishing is done automatically by `.github/workflows/pages.yml` (see the Actions tab on GitHub).
+1. Make changes on `dev` and push. The dev site updates automatically within a minute or two.
+2. Check them on the dev site.
+3. When happy, merge `dev` into `Live`. The public site updates automatically.
 
-## GIT links
+## Hosting (Cloudflare)
 
-  The website:                                                                                                                                                                                                
-  - Home page: https://cr01ssant1.github.io/khcc-pilot/                                                                                                                                                       
-  - Registration form: https://cr01ssant1.github.io/khcc-pilot/junior-registration.html                                                                                                                       
-                                                                                                                                                                                                              
-  The home page includes the new links to the form.                                                                                                                                                           
-                                                                                                                                                                                                              
-  The notes doc on GitHub, which displays the Markdown as a formatted page:                                                                                                                                   
-  - https://github.com/cr01ssant1/khcc-pilot/blob/Live/docs/junior-registration.md    
+The site is hosted on Cloudflare as a Worker called `khcc-pilot`, connected to this GitHub repo. Every push is built and deployed by Cloudflare:
+
+- `Live` is the production branch.
+- Other branches (e.g. `dev`) get a preview site at `<branch>-khcc-pilot.toggle-envies-3b.workers.dev`.
+
+Settings are in `wrangler.jsonc`. Files that must not be published (docs, IDE settings, config) are listed in `.assetsignore` – add any new non-website files there.
+
+If a change doesn't appear, check the build in the Cloudflare dashboard: Workers & Pages → `khcc-pilot` → pick the branch in the dropdown at the top → Deployments → click **Build** on the latest row to see its log.
+
+## Notes
+
+The junior registration notes, displayed as a formatted page on GitHub:
+https://github.com/cr01ssant1/khcc-pilot/blob/Live/docs/junior-registration.md
