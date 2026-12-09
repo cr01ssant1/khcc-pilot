@@ -43,6 +43,10 @@
     return age;
   }
 
+  // Same rule as the server (src/registrations.js): digits plus spaces, + - . and brackets,
+  // at least 7 digits.
+  const phoneLooksOk = (v) => /^[0-9+().\-\s]{7,25}$/.test(v) && v.replace(/\D/g, "").length >= 7;
+
   const isChecked = (name, value) =>
     [...form.querySelectorAll(`[name="${name}"]`)].some((el) => el.checked && el.value === value);
 
@@ -143,6 +147,9 @@
         if (el.validity.valueMissing || empty) missing = true;
         else if (el.name === "postcode") problems.push("Please enter a valid UK postcode.");
         else if (el.type === "email") problems.push("Please enter a valid email address.");
+      } else if (el.type === "tel" && el.value.trim() && !phoneLooksOk(el.value.trim())) {
+        invalid.push(markInvalid(el));
+        problems.push("Please check the highlighted phone number: it should be a full phone number (at least 7 digits).");
       }
     });
 

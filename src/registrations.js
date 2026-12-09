@@ -178,7 +178,19 @@ function list(v) {
   return arr.map(text).filter(Boolean);
 }
 
-const PHONE = /^[0-9+()\-\s]{7,25}$/;
+// Digits plus the usual separators (spaces, + - . and brackets), at least 7 digits.
+// Same rule as phoneLooksOk() in js/junior-registration.js.
+const PHONE = /^[0-9+().\-\s]{7,25}$/;
+const PHONE_LABELS = {
+  mobile: "parent / guardian's mobile",
+  home_tel: "home telephone",
+  work_tel: "work telephone",
+  parent2_mobile: "second parent's mobile",
+  parent2_work_tel: "second parent's work telephone",
+  emergency_tel: "emergency contact's telephone",
+  emergency2_tel: "second emergency contact's telephone",
+  doctor_tel: "doctor's telephone",
+};
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const POSTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
 
@@ -196,7 +208,7 @@ export function checkAnswers(d, today, ageOutDay) {
   const phone = (name, required = true) => {
     const s = get(name, { max: 25, required });
     if (s && (!PHONE.test(s) || s.replace(/\D/g, "").length < 7)) {
-      errors.push("Please check the phone numbers: one doesn't look right.");
+      errors.push(`Please check the ${PHONE_LABELS[name] || "phone number"}: it should be a full phone number (at least 7 digits).`);
     }
     return s;
   };
