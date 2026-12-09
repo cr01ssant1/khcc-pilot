@@ -21,7 +21,7 @@ Last updated: 22 November 2026.
 - [ ] **Ask whether it's new or a renewal.** Ask at the start whether this is a new registration or a renewal. Returning families could be told to update only what has changed, and the club could see renewals at a glance.
 - [ ] **Show the player's age group.** Work out the age group (U9, U11 and so on) from the date of birth. The club needs to confirm the cut-off date it uses first, so the result is always right.
 - [ ] **Explain what happens next.** Add to the thank-you screen how fees are paid, when training starts and what kit is needed.
-- [ ] **Add spam protection.** Once submissions are actually sent, add a simple hidden check so bots can't fill the club inbox with junk.
+- [ ] **Add spam protection.** Once submissions are actually sent, stop bots filling the database with junk. The plan, in [registration-database-schema.md](registration-database-schema.md#spam-protection), is a honeypot field, a time check, Cloudflare Turnstile, rate limiting, and checking the answers again on the server. All of it goes in the submit Worker, so it gets built at the same time.
 - [ ] **Name both parents in the thank-you message.** It currently names only the first parent.
 
 **Not recommended for now: "save your progress".** It would help on a long form, but it would keep a child's medical details stored in the browser, which is risky on a shared family computer.
