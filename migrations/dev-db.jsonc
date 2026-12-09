@@ -1,0 +1,14 @@
+// Only for applying migrations to the DEV database from your PC:
+//   npm run db:migrate:dev
+// The site itself uses wrangler.jsonc (where the dev database is in the "previews" block).
+{
+  "name": "khcc-pilot",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "khcc-registrations-dev",
+      "database_id": "5a92c185-dc29-4b52-af89-237654a11c21",
+      "migrations_dir": "."
+    }
+  ]
+}

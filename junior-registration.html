@@ -44,7 +44,7 @@
       <div class="container">
         <p class="eyebrow eyebrow-gold">Junior membership</p>
         <h1>Young player registration</h1>
-        <p class="lead">For players under 18. To be completed by a parent or legal guardian. It takes about 10 minutes – fields marked <span class="req">*</span> are required.</p>
+        <p class="lead">For players up to the end of Year 11. To be completed by a parent or legal guardian. It takes about 10 minutes – fields marked <span class="req">*</span> are required.</p>
       </div>
     </section>
 
@@ -61,7 +61,7 @@
           <p id="reg-done-msg"></p>
           <!-- Same contact as the "Questions" card at the end of the form. -->
           <p>Any questions? Please contact <strong>Ross Watkins</strong> at <a href="mailto:Ross@example.com">Ross@example.com</a> or <a href="tel:+447700900000">+447700900000</a>.</p>
-          <p class="small">This is a pilot form: details are not yet sent to the club automatically. Please print or save a copy (choose “Save as PDF”) and email it to the junior section, or bring it to training.</p>
+          <p class="small">You can print or save a copy of your answers for your records (choose “Save as PDF”).</p>
           <div class="hero-actions">
             <button type="button" class="btn btn-green" id="reg-print">Print / save a copy</button>
             <a href="index.html" class="btn btn-outline-green">Back to home</a>
@@ -74,6 +74,12 @@
 
         <form class="reg-form" id="reg-form" novalidate>
           <p class="form-status err" id="reg-errors" role="alert" hidden></p>
+          <!-- Must match FORM_VERSION in src/registrations.js; change both when the questions or consents change. -->
+          <input type="hidden" name="form_version" value="2026-12">
+          <!-- Spam trap: hidden from people, but bots fill it in. -->
+          <div class="hp-field" aria-hidden="true">
+            <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+          </div>
 
           <!-- SECTION 1 -->
           <fieldset class="reg-step">
@@ -380,7 +386,9 @@
           </aside>
 
           <div class="reg-actions">
-            <button type="submit" class="btn btn-green">Submit registration</button>
+            <!-- Cloudflare Turnstile security check; the site key is set in js/junior-registration.js. -->
+            <div class="cf-turnstile" id="reg-turnstile"></div>
+            <button type="submit" class="btn btn-green" id="reg-submit">Submit registration</button>
             <p class="small">By submitting, the typed name above stands as the parent / guardian's signature.</p>
           </div>
         </form>

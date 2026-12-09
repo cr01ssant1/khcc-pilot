@@ -1,0 +1,17 @@
+{
+  "name": "khcc-pilot",
+  "private": true,
+  "description": "Keymer & Hassocks Cricket Club website (Cloudflare Worker + static pages)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:dev": "wrangler d1 migrations apply DB --remote --config migrations/dev-db.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  },
+  "allowScripts": {
+    "workerd@1.20261207.1": true,
+    "esbuild@0.28.2": true
+  }
+}

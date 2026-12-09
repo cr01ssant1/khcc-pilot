@@ -57,7 +57,7 @@ These use the club's domain. Until it's set up, the code uses a placeholder doma
 - **At least two admins** from the start, so nobody is locked out.
 
 ### Spam protection
-See *Spam protection* below. The rate limit is **20 forms per 10 minutes per connection**, generous enough for a club sign-up evening where many families share the clubhouse Wi-Fi.
+See *Spam protection* below. The rate limit is **10 forms a minute per connection**, generous enough for a club sign-up evening where many families share the clubhouse Wi-Fi. (We agreed "about 20 per 10 minutes", but Cloudflare's limiter only counts per 10 or 60 seconds.)
 
 ### Environments and testing
 - **Two databases:** `khcc-registrations` (public site, `Live` branch) and `khcc-registrations-dev` (dev site and other previews). The dev site cannot reach the live database.
@@ -290,7 +290,7 @@ Cheapest first:
 1. **Honeypot field.** A hidden input (e.g. `website`) that people never see or fill in. Bots fill in every field. If it has a value, the Worker answers as if the form was saved, but throws it away, so the bot doesn't learn it was caught.
 2. **Time check.** A hidden field holds the time the page loaded. A form sent back in under about 5 seconds came from a bot. No parent can finish this form that fast.
 3. **Cloudflare Turnstile.** Cloudflare's free CAPTCHA replacement. Most people never see a puzzle, and it doesn't track visitors the way reCAPTCHA does, which suits GDPR. The page gets a token, and the Worker checks it with Cloudflare's `siteverify` API. The secret key is stored as a Worker secret (`wrangler secret put`), never in the repo. **This is the main protection.**
-4. **Rate limiting.** The Workers rate-limit binding on the submit route: at most **20 submissions per connection every 10 minutes**, generous enough for a sign-up evening on shared Wi-Fi. Cloudflare does the counting, so no IP addresses are kept in D1 (see *Not stored* below).
+4. **Rate limiting.** The Workers rate-limit binding on the submit route: at most **10 submissions per connection a minute**, generous enough for a sign-up evening on shared Wi-Fi. Cloudflare does the counting, so no IP addresses are kept in D1 (see *Not stored* below).
 5. **Check the answers again on the server.** Required fields, lengths, formats (date of birth, email, postcode), the leaving-date rule, the age 12–16 rule for section 7, and the three consents that must be Yes (`c_legal`, `c_accurate`, `c_participate`). The table `CHECK` rules are a last safety net, not the main check.
 
 Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the simplest bots before Turnstile is even called. Build all five together with the submit Worker.

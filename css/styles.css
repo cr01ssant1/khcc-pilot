@@ -463,3 +463,8 @@ address { font-style: normal; margin-bottom: 1rem; line-height: 1.7; }
   line-height: 1.4;
 }
 .test-site-banner a { color: var(--white); text-decoration: underline; }
+
+/* Registration form: spam trap (hidden from people) and security check */
+.hp-field { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.reg-actions .cf-turnstile { min-height: 65px; }
+@media print { .cf-turnstile { display: none !important; } }

@@ -38,6 +38,16 @@ Settings are in `wrangler.jsonc`. Files that must not be published (docs, IDE se
 
 If a change doesn't appear, check the build in the Cloudflare dashboard: Workers & Pages → `khcc-pilot` → pick the branch in the dropdown at the top → Deployments → click **Build** on the latest row to see its log.
 
+## Running it on your PC
+
+Needs Node.js. Once, after cloning: `npm install`.
+
+- `npm run db:migrate:local` – create or update the tables in a local test database (kept in `.wrangler/`, never uploaded)
+- `npm run dev` – run the site and the form's server code at http://127.0.0.1:8787 (uses the local database)
+- `npm run db:migrate:dev` – apply new migrations to the dev site's database on Cloudflare
+
+Server code is in `src/`, database changes in `migrations/`. The plan is in `docs/registration-database-schema.md`.
+
 ## Notes
 
 The junior registration notes, displayed as a formatted page on GitHub:

@@ -11,3 +11,9 @@ README.md
 .gitignore
 .assetsignore
 wrangler.jsonc
+# Server code, database migrations and tooling (not web pages)
+src/
+migrations/
+package.json
+package-lock.json
+.dev.vars

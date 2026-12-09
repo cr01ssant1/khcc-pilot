@@ -12,6 +12,9 @@
     host === "localhost" || host === "127.0.0.1" ||
     (host.endsWith(".workers.dev") && host !== LIVE_HOST);
 
+  // Read by other scripts (e.g. the registration form picks its Turnstile key from it).
+  window.KHCC_TEST_SITE = isTestSite;
+
   if (!isTestSite) return;
 
   document.title = "DEV – " + document.title;

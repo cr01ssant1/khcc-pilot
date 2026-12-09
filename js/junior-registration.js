@@ -1,5 +1,6 @@
 // Junior player registration form (based on "KHCC - Player Profile Form V8").
-// Pilot only: validates and confirms in the browser, but does not send anywhere yet.
+// Checks the answers in the browser, then sends them to /api/registrations (src/registrations.js),
+// which checks everything again and saves it. Plan: docs/registration-database-schema.md
 
 (() => {
   const form = document.getElementById("reg-form");
@@ -10,12 +11,28 @@
   const childConsent = document.getElementById("child-consent");
   const dobInput = form.elements.child_dob;
   const ageHint = document.getElementById("age-hint");
+  const submitBtn = document.getElementById("reg-submit");
+  const pageOpened = performance.now();
+
+  // Cloudflare Turnstile site keys. Test sites use Cloudflare's published test key (always passes).
+  // TODO: set the live site key when the club's domain is set up (go-live checklist).
+  const TURNSTILE_SITE_KEY = window.KHCC_TEST_SITE ? "1x00000000000000000000AA" : "LIVE_SITE_KEY_NOT_SET";
+  // Same day as age_out_day in the database settings. The server has the final say.
+  const AGE_OUT_DAY = "10-31";
 
   // ---- helpers -------------------------------------------------------------
   const todayISO = () => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
+
+  // The day a player ages out: 31 October after the summer of their Year 11 school year.
+  // Children born September–December are in the year group below the rest of their birth year.
+  function leavesOn(dob) {
+    const [y, m] = dob.split("-").map(Number);
+    return `${y + 16 + (m >= 9 ? 1 : 0)}-${AGE_OUT_DAY}`;
+  }
+  const tooOld = (dob) => leavesOn(dob) < todayISO();
 
   function ageFromDob(value) {
     if (!value) return null;
@@ -45,13 +62,15 @@
     });
 
     const age = ageFromDob(dobInput.value);
-    setShown(childConsent, age !== null && age >= 12 && age < 18);
+    setShown(childConsent, age !== null && age >= 12 && age <= 16);
   }
 
   function updateAgeHint() {
     const age = ageFromDob(dobInput.value);
     if (age === null || dobInput.value > todayISO()) { ageHint.textContent = ""; return; }
-    ageHint.textContent = age >= 18 ? "This form is for players under 18." : `Age today: ${age}`;
+    ageHint.textContent = tooOld(dobInput.value)
+      ? "This form is for players up to the end of Year 11."
+      : `Age today: ${age}`;
   }
 
   function updateChildName() {
@@ -104,11 +123,13 @@
     const problems = [];
     const invalid = [];
 
-    // Date of birth: in the past and under 18.
-    const age = ageFromDob(dobInput.value);
-    if (dobInput.value && (dobInput.value > todayISO() || age >= 18)) {
+    // Date of birth: in the past, and the player hasn't aged out (end of Year 11).
+    if (dobInput.value && dobInput.value >= todayISO()) {
       dobInput.setCustomValidity("invalid");
-      problems.push("The child's date of birth must be for someone under 18.");
+      problems.push("Please check the child's date of birth.");
+    } else if (dobInput.value && tooOld(dobInput.value)) {
+      dobInput.setCustomValidity("invalid");
+      problems.push("This form is for players up to the end of Year 11. Please contact the club about older players.");
     } else {
       dobInput.setCustomValidity("");
     }
@@ -146,24 +167,73 @@
     return { problems: [...new Set(problems)], first: invalid[0] };
   }
 
-  form.addEventListener("submit", (e) => {
+  function showErrors(problems, first) {
+    errorBox.replaceChildren(...problems.map((p) => Object.assign(document.createElement("span"), { textContent: p })));
+    errorBox.hidden = false;
+    const target = first || errorBox;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const focusable = target.matches("input, select, textarea") ? target : target.querySelector("input");
+    focusable?.focus({ preventScroll: true });
+  }
+
+  // The answers as sent to the server. Hidden sections are disabled, so they're left out.
+  // Tick-box groups are always sent as lists.
+  function answers() {
+    const data = {};
+    for (const [name, value] of new FormData(form)) {
+      if (typeof value !== "string") continue;
+      if (name === "disability_type" || name === "played_where") (data[name] ||= []).push(value);
+      else data[name] = value;
+    }
+    data.elapsed_ms = Math.round(performance.now() - pageOpened);
+    return data;
+  }
+
+  let sending = false;
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (sending) return;
     const { problems, first } = validate();
 
-    if (problems.length) {
-      errorBox.innerHTML = problems.map((p) => `<span>${p}</span>`).join("");
-      errorBox.hidden = false;
-      first.scrollIntoView({ behavior: "smooth", block: "center" });
-      const focusable = first.matches("input, select, textarea") ? first : first.querySelector("input");
-      focusable?.focus({ preventScroll: true });
+    if (problems.length) { showErrors(problems, first); return; }
+
+    const data = answers();
+    if (!data["cf-turnstile-response"]) {
+      showErrors(["Please complete the security check above the Submit button."], document.getElementById("reg-turnstile"));
       return;
     }
 
     errorBox.hidden = true;
+    sending = true;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Sending…";
+    let result;
+    try {
+      const res = await fetch("/api/registrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      result = await res.json().catch(() => ({ ok: false }));
+    } catch {
+      result = { ok: false, errors: ["The form couldn't be sent. Please check your internet connection and try again."] };
+    }
+    sending = false;
+    submitBtn.disabled = false;
+    submitBtn.textContent = "Submit registration";
+
+    if (!result.ok) {
+      // A security check token can only be used once, so get a fresh one for the next try.
+      window.turnstile?.reset("#reg-turnstile");
+      showErrors(result.errors?.length ? result.errors
+        : ["Sorry – something went wrong and the form wasn't saved. Please try again in a few minutes."]);
+      return;
+    }
+
     const child = form.elements.child_name.value.trim();
     const parent = form.elements.parent_name.value.trim().split(/\s+/)[0];
     document.getElementById("reg-done-msg").textContent =
-      `Thanks ${parent} – ${child}'s registration has been completed. A member of the junior section will be in touch at ${form.elements.email.value.trim()}.`;
+      `Thanks ${parent} – we've received ${child}'s registration. A member of the junior section will be in touch at ${form.elements.email.value.trim()}.`;
 
     // Lock the answers so the printed copy matches what was submitted.
     form.inert = true;
@@ -219,6 +289,15 @@
   form.addEventListener("change", queueProgress);
   dobInput.addEventListener("input", queueProgress);
   form.addEventListener("submit", () => setTimeout(updateProgress));
+
+  // ---- Cloudflare Turnstile security check --------------------------------
+  // Loaded here (not in the HTML) so the right site key is set first.
+  document.getElementById("reg-turnstile").dataset.sitekey = TURNSTILE_SITE_KEY;
+  const ts = document.createElement("script");
+  ts.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+  ts.async = true;
+  ts.defer = true;
+  document.head.append(ts);
 
   updateReveals();
   updateAgeHint();

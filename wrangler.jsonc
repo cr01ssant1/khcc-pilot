@@ -1,17 +1,63 @@
-// Cloudflare settings for the website (Workers static assets).
-// Live branch -> production; other branches (e.g. dev) -> preview URLs.
+// Cloudflare settings for the website.
+// Live branch -> production (top-level settings); other branches (e.g. dev) -> previews
+// (the "previews" block, which must repeat every binding).
 // Files that must NOT be published are listed in .assetsignore.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "khcc-pilot",
+  "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "observability": {
     "enabled": true
   },
+
+  // Pages, styles, scripts and images are served straight from the repo.
+  // Only /api/* runs the Worker code in src/.
   "assets": {
-    "directory": "."
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
   },
-  // Settings for preview builds of non-Live branches (e.g. dev).
-  // Empty for now; preview-only bindings (e.g. a test database) go here.
-  "previews": {}
+
+  // ---- Production (Live branch) ----
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "khcc-registrations",
+      "database_id": "3838a778-ae60-48a8-92b2-7df75c14b32e",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Per connection: at most 10 forms a minute (Cloudflare's limiter counts in
+  // 10- or 60-second periods, so this stands in for "20 per 10 minutes").
+  "ratelimits": [
+    { "name": "SUBMIT_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // Placeholder addresses until the club's domain is set up (see src/email.js).
+  // TURNSTILE_SECRET for production is a secret: `wrangler secret put TURNSTILE_SECRET`.
+  "vars": {
+    "CLUB_EMAIL": "juniors@example.org",
+    "FROM_EMAIL": "registrations@example.org"
+  },
+
+  // ---- Previews (dev and other branches): dev database, Turnstile test key ----
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "khcc-registrations-dev",
+        "database_id": "5a92c185-dc29-4b52-af89-237654a11c21",
+        "migrations_dir": "migrations"
+      }
+    ],
+    "ratelimits": [
+      { "name": "SUBMIT_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
+    ],
+    "vars": {
+      "CLUB_EMAIL": "juniors@example.org",
+      "FROM_EMAIL": "registrations@example.org",
+      // Cloudflare's published Turnstile TEST secret: always passes. Not a real secret.
+      "TURNSTILE_SECRET": "1x0000000000000000000000000000000AA"
+    }
+  }
 }
