@@ -452,3 +452,14 @@ address { font-style: normal; margin-bottom: 1rem; line-height: 1.7; }
   .yn label:not(:has(input:checked)) { opacity: .45; }
 }
 .card-link { color: var(--gold-400); }
+
+/* Test-site banner – only added on dev / preview / local copies (js/test-site.js) */
+.test-site-banner {
+  background: #b42318;
+  color: var(--white);
+  text-align: center;
+  font-size: 0.95rem;
+  padding: 0.6rem 1rem;
+  line-height: 1.4;
+}
+.test-site-banner a { color: var(--white); text-decoration: underline; }
