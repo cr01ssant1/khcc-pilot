@@ -1,39 +1,40 @@
-// The officials' area: /admin. Stage 3a: sign-in, new forms list, all players, one record.
-// Read only. Plan: docs/registration-database-schema.md (Build stages, Who sees what).
+// The officials' area: /admin.
+//   Stage 3a: sign-in, new forms list, all players, one record (read only).
+//   Stage 3b: reviewing new forms, merging possible updates, editing, confirming,
+//             marking left, leaving-date override, flags.
+// Plan: docs/registration-database-schema.md (Reviewing new forms, Build stages, Who sees what).
 //
-// Every page is built here on the server. Everything that came from a form is escaped
-// with h() before it goes into the page, so nothing typed into the form can run as code.
+// Pages are plain HTML forms (no scripts). Every change:
+//   - is only accepted from these pages (Origin check), so another site can't make one
+//     with an official's sign-in;
+//   - is checked again here, never trusting the browser;
+//   - is written to the audit log in the same transaction (what changed, never the values).
 
 import { getOfficial } from "./auth.js";
+import { checkAnswers, leavesOn, loadSettings, isRealDate, PARENT_CONSENTS,
+  SCHOOL_YEARS, DISABILITY_TYPES, PLAYED_WHERE } from "./registrations.js";
+import { ROLE_NAMES, STATUS_NAMES, CONSENTS, CONTACT_KINDS, doneMessage, flagsFor, flagTags,
+  page, redirect, section, dl, field, area, select, yesNo, checks,
+  h, multiline, cap, answer, tel, mail, fmtDate, todayISO, ageOn } from "./admin-ui.js";
+import { loadRecord, recordValues, formValues, parseList, flatten, changedLabels,
+  unchangedSince, isStaleError, writeStatements, NOW_MS } from "./records.js";
 
 const FULL_VIEW_ROLES = ["admin", "welfare"];
+const CONFIRM_HOW = ["phone", "email", "in person"];
+const MAX_POST_BYTES = 100000;
 
-const ROLE_NAMES = { admin: "Admin", welfare: "Welfare Officer", coach: "Coach", treasurer: "Treasurer" };
-const STATUS_NAMES = { new: "New – not reviewed", active: "Active", left: "Left" };
+const RECORD_PATH = /^\/admin\/players\/(\d{1,9})(?:\/([a-z-]+))?$/;
+const GET_PAGES = { "": playerRecord, edit: editPage, compare: comparePage, delete: deletePage };
+const POST_ACTIONS = { edit: saveEdit, approve, merge, separate, delete: deleteForm, confirm,
+  left: markLeft, rejoin, "leaving-date": setLeavingDate };
 
-// Consent questions, shortened from the form's wording (junior-registration.html).
-const CONSENTS = [
-  ["c_legal", "Has legal responsibility for the child and can give consent"],
-  ["c_accurate", "Information is accurate; will tell the club about changes"],
-  ["c_participate", "Child may take part in KHCC activities"],
-  ["c_medical", "KHCC may act in loco parentis for emergency treatment"],
-  ["c_no_other_conditions", "No medical conditions other than those described"],
-  ["p_changing", "Policy: changing / showering"],
-  ["p_conduct", "Policy: anti-bullying & code of conduct"],
-  ["p_transport", "Policy: transport"],
-  ["p_helmets", "Policy: helmets"],
-  ["p_photography", "Policy: photography / video / social media & website"],
-  ["c_responsibilities", "Agrees to responsibilities under these policies"],
-  ["c_photo_parent", "Parent consents to photos / video of the child"],
-  ["c_photo_child", "Player's own consent to photos / video (ages 12–16)"],
-];
-
-const CONTACT_KINDS = { parent2: "Second parent / guardian", emergency: "Emergency contact", emergency2: "Second emergency contact" };
+const HAS_MEDICAL = "(m.disability = 'yes' OR trim(coalesce(m.medical, '')) <> '')";
 
 export async function handleAdmin(request, env) {
   const url = new URL(request.url);
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return page(405, "Not allowed", null, "<p>This page can only be viewed.</p>");
+  const method = request.method;
+  if (!["GET", "HEAD", "POST"].includes(method)) {
+    return page(405, "Not allowed", null, "<p>That isn't allowed here.</p>");
   }
 
   const official = await getOfficial(request, env);
@@ -49,57 +50,115 @@ export async function handleAdmin(request, env) {
       <p>If you should have access, ask a club admin to add you. <a href="/cdn-cgi/access/logout">Sign out</a></p>`);
   }
   if (!FULL_VIEW_ROLES.includes(official.role)) {
-    return page(200, "Coming soon", official, `
+    return page(method === "POST" ? 403 : 200, "Coming soon", official, `
       <h1>Your view is on its way</h1>
       <p>You're signed in as a <strong>${h(ROLE_NAMES[official.role] || official.role)}</strong>.
       The ${official.role === "coach" ? "coaches'" : "Treasurer's"} view is part of a later stage and isn't ready yet.</p>`);
   }
 
-  if (url.pathname === "/admin" || url.pathname === "/admin/") return dashboard(env, official);
+  if (method === "POST" && !fromThesePages(request, url)) {
+    return page(403, "Change refused", official, `
+      <h1>Change refused</h1>
+      <p>Changes can only be made from the officials' pages. Nothing was changed.
+      Please go back to <a href="/admin">registrations</a>, reload the page and try again.</p>`);
+  }
 
-  const m = url.pathname.match(/^\/admin\/players\/(\d{1,9})$/);
-  if (m) return playerRecord(env, official, Number(m[1]));
+  if (url.pathname === "/admin" || url.pathname === "/admin/") {
+    if (method === "POST") return notAllowed(official);
+    return dashboard(env, official, url);
+  }
 
-  return page(404, "Not found", official, `<h1>Page not found</h1><p><a href="/admin">Back to registrations</a></p>`);
+  const m = url.pathname.match(RECORD_PATH);
+  const id = m ? Number(m[1]) : null;
+  const sub = m ? (m[2] || "") : null;
+
+  if (m && method === "POST") {
+    const action = Object.hasOwn(POST_ACTIONS, sub) ? POST_ACTIONS[sub] : null;
+    if (!action) return notAllowed(official);
+    if (Number(request.headers.get("Content-Length") || 0) > MAX_POST_BYTES) {
+      return page(413, "Too long", official, "<h1>Too much to save</h1><p>Please shorten the longest answers.</p>");
+    }
+    // A button with no fields can arrive with no body at all; treat that as an empty form.
+    const isForm = /application\/x-www-form-urlencoded|multipart\/form-data/.test(request.headers.get("Content-Type") || "");
+    let form;
+    try { form = isForm ? await request.formData() : new FormData(); } catch { return page(400, "Not saved", official, "<h1>That couldn't be read</h1><p>Please reload the page and try again.</p>"); }
+    return action(env, official, id, form);
+  }
+  if (m && Object.hasOwn(GET_PAGES, sub)) return GET_PAGES[sub](env, official, id, url);
+
+  return notFound(official);
+}
+
+// Browsers say where a form was sent from. Only accept changes sent from this site.
+function fromThesePages(request, url) {
+  const origin = request.headers.get("Origin");
+  const site = request.headers.get("Sec-Fetch-Site");
+  return origin === url.origin && (!site || site === "same-origin");
+}
+
+const notFound = (official, what = "Page not found") =>
+  page(404, "Not found", official, `<h1>${h(what)}</h1><p><a href="/admin">Back to registrations</a></p>`);
+const notAllowed = (official) => page(405, "Not allowed", official, `<h1>That isn't allowed here</h1><p><a href="/admin">Back to registrations</a></p>`);
+const recordPath = (id) => `/admin/players/${id}`;
+
+// ---- audit log -------------------------------------------------------------------
+
+function auditStatement(env, official, action, playerId, detail) {
+  return env.DB
+    .prepare("INSERT INTO audit_log (staff_email, action, player_id, detail) VALUES (?, ?, ?, ?)")
+    .bind(official.email, action, playerId, String(detail).slice(0, 1000));
+}
+const audit = (env, official, action, playerId, detail) => auditStatement(env, official, action, playerId, detail).run();
+
+async function activeTeams(db) {
+  const { results } = await db.prepare("SELECT name FROM teams WHERE active = 1 ORDER BY rowid").all();
+  return results.map((r) => r.name);
+}
+async function teamAllowed(db, team, current) {
+  return !team || team === current || (await activeTeams(db)).includes(team);
 }
 
 // ---- pages -------------------------------------------------------------------------
 
-async function dashboard(env, official) {
+async function dashboard(env, official, url) {
   const { results: players } = await env.DB.prepare(`
-    SELECT id, created_at, status, team, leaves_on, child_name, child_dob, school_year,
-           parent_name, possible_duplicate_of
-    FROM players ORDER BY lower(child_name), id`).all();
+    SELECT p.id, p.created_at, p.status, p.team, p.leaves_on, p.child_name, p.child_dob, p.school_year,
+           p.parent_name, p.possible_duplicate_of, p.last_confirmed_at, p.c_photo_child, p.parent_signed_date,
+           ${HAS_MEDICAL} AS has_medical
+    FROM players p LEFT JOIN player_medical m ON m.player_id = p.id
+    ORDER BY lower(p.child_name), p.id`).all();
   await audit(env, official, "view", null, "registrations list");
 
   const today = todayISO();
   const newForms = players.filter((p) => p.status === "new").sort((a, b) => b.id - a.id);
   const names = Object.fromEntries(players.map((p) => [p.id, p.child_name]));
   const updateOf = (p) => p.possible_duplicate_of
-    ? `<span class="tag tag-warn">Possible update of <a href="/admin/players/${p.possible_duplicate_of}">${h(names[p.possible_duplicate_of] || `#${p.possible_duplicate_of}`)}</a></span>`
+    ? `<span class="tag tag-warn">Possible update of <a href="${recordPath(p.possible_duplicate_of)}">${h(names[p.possible_duplicate_of] || `#${p.possible_duplicate_of}`)}</a></span>`
     : "";
 
   const newRows = newForms.map((p) => `
     <tr>
       <td>${h(fmtDate(p.created_at))}</td>
-      <td><a href="/admin/players/${p.id}">${h(p.child_name)}</a> ${updateOf(p)}</td>
+      <td><a href="${recordPath(p.id)}">${h(p.child_name)}</a> ${updateOf(p)}</td>
       <td>${h(fmtDate(p.child_dob))} <span class="muted">(${ageOn(p.child_dob, today)})</span></td>
       <td>${h(p.school_year)}</td>
       <td>${h(p.parent_name)}</td>
+      <td>${flagTags(flagsFor(p, today))}</td>
     </tr>`).join("");
 
   const allRows = players.map((p) => `
-    <tr>
-      <td><a href="/admin/players/${p.id}">${h(p.child_name)}</a> ${updateOf(p)}</td>
+    <tr${p.status === "left" ? ' class="row-left"' : ""}>
+      <td><a href="${recordPath(p.id)}">${h(p.child_name)}</a> ${updateOf(p)}</td>
       <td>${h(fmtDate(p.child_dob))} <span class="muted">(${ageOn(p.child_dob, today)})</span></td>
       <td>${h(p.school_year)}</td>
       <td>${p.team ? h(p.team) : '<span class="muted">Not set</span>'}</td>
-      <td>${h(STATUS_NAMES[p.status] || p.status)}${p.leaves_on < today ? ' <span class="tag">Aged out</span>' : ""}</td>
+      <td>${h(STATUS_NAMES[p.status] || p.status)}</td>
       <td>${h(fmtDate(p.leaves_on))}</td>
-      <td>${h(fmtDate(p.created_at))}</td>
+      <td>${flagTags(flagsFor(p, today).filter((f) => f.text !== "Medical details to read"))}</td>
     </tr>`).join("");
 
   return page(200, "Junior registrations", official, `
+    ${doneMessage(url)}
     <h1>Junior registrations</h1>
     <p class="admin-summary"><strong>${newForms.length}</strong> new form${newForms.length === 1 ? "" : "s"} to review ·
       <strong>${players.length}</strong> player${players.length === 1 ? "" : "s"} in total</p>
@@ -108,7 +167,7 @@ async function dashboard(env, official) {
       <h2>New forms</h2>
       ${newForms.length ? `
       <div class="table-wrap"><table>
-        <thead><tr><th>Received</th><th>Child</th><th>Date of birth (age)</th><th>School year</th><th>Parent / guardian</th></tr></thead>
+        <thead><tr><th>Received</th><th>Child</th><th>Date of birth (age)</th><th>School year</th><th>Parent / guardian</th><th>To note</th></tr></thead>
         <tbody>${newRows}</tbody>
       </table></div>` : `<p class="muted">No new forms.</p>`}
     </section>
@@ -117,17 +176,18 @@ async function dashboard(env, official) {
       <h2>All players</h2>
       ${players.length ? `
       <div class="table-wrap"><table>
-        <thead><tr><th>Child</th><th>Date of birth (age)</th><th>School year</th><th>Team</th><th>Status</th><th>Leaves junior section</th><th>Received</th></tr></thead>
+        <thead><tr><th>Child</th><th>Date of birth (age)</th><th>School year</th><th>Team</th><th>Status</th><th>Leaves junior section</th><th>Flags</th></tr></thead>
         <tbody>${allRows}</tbody>
       </table></div>` : `<p class="muted">No registrations yet.</p>`}
     </section>`);
 }
 
-async function playerRecord(env, official, id) {
-  const p = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(id).first();
-  if (!p) return page(404, "Not found", official, `<h1>No record #${id}</h1><p><a href="/admin">Back to registrations</a></p>`);
+async function playerRecord(env, official, id, url) {
+  const p = await env.DB.prepare(`SELECT p.*, ${HAS_MEDICAL} AS has_medical
+    FROM players p LEFT JOIN player_medical m ON m.player_id = p.id WHERE p.id = ?`).bind(id).first();
+  if (!p) return notFound(official, `No record #${id}`);
 
-  const [medical, contacts, history, fees, original, updates] = await Promise.all([
+  const [medical, contacts, history, fees, original, updates, teams] = await Promise.all([
     env.DB.prepare("SELECT * FROM player_medical WHERE player_id = ?").bind(id).first(),
     env.DB.prepare("SELECT * FROM contacts WHERE player_id = ? ORDER BY CASE kind WHEN 'parent2' THEN 0 WHEN 'emergency' THEN 1 ELSE 2 END").bind(id).all(),
     env.DB.prepare("SELECT * FROM consent_history WHERE player_id = ? ORDER BY at, id").bind(id).all(),
@@ -136,22 +196,24 @@ async function playerRecord(env, official, id) {
       ? env.DB.prepare("SELECT id, child_name FROM players WHERE id = ?").bind(p.possible_duplicate_of).first()
       : null,
     env.DB.prepare("SELECT id, created_at FROM players WHERE possible_duplicate_of = ? ORDER BY id").bind(id).all(),
+    activeTeams(env.DB),
   ]);
   await audit(env, official, "view", id, "player record");
 
   const today = todayISO();
   const age = ageOn(p.child_dob, today);
-  const list = (json) => { try { return JSON.parse(json || "[]").map(h).join(", "); } catch { return h(json); } };
+  const list = (json) => parseList(json).map(h).join(", ");
+  const flags = flagsFor(p, today);
 
   const notices = [];
   if (p.possible_duplicate_of) {
     notices.push(`<p class="notice notice-warn">This form may be an <strong>update</strong> to
-      <a href="/admin/players/${p.possible_duplicate_of}">${h(original?.child_name || `record #${p.possible_duplicate_of}`)}</a>
-      (same name and date of birth). Comparing and merging comes in the next stage.</p>`);
+      <a href="${recordPath(p.possible_duplicate_of)}">${h(original?.child_name || `record #${p.possible_duplicate_of}`)}</a>
+      (same name and date of birth). <a href="${recordPath(id)}/compare">Compare the two</a>.</p>`);
   }
   if (updates.results.length) {
     notices.push(`<p class="notice notice-warn">Possible update${updates.results.length > 1 ? "s" : ""} received for this child:
-      ${updates.results.map((u) => `<a href="/admin/players/${u.id}">form of ${h(fmtDate(u.created_at))}</a>`).join(", ")}.</p>`);
+      ${updates.results.map((u) => `<a href="${recordPath(u.id)}/compare">form of ${h(fmtDate(u.created_at))}</a>`).join(", ")}.</p>`);
   }
   if (p.leaves_on < today) notices.push(`<p class="notice">Aged out of the junior section on ${h(fmtDate(p.leaves_on))}.</p>`);
 
@@ -164,21 +226,25 @@ async function playerRecord(env, official, id) {
     ["Address", c.address ? multiline(c.address) : null],
   ]))).join("");
 
-  const consentRows = CONSENTS.filter(([field]) => p[field] != null).map(([field, label]) => {
-    const changes = history.results.filter((x) => x.field === field);
+  const consentRows = CONSENTS.filter(([f]) => p[f] != null || history.results.some((x) => x.field === f)).map(([f, label]) => {
+    const changes = history.results.filter((x) => x.field === f);
     const hist = changes.map((x) => `${h(fmtDate(x.at))}: ${x.old_value ? `${answer(x.old_value)} → ` : ""}${answer(x.new_value)}
-      <span class="muted">(${h(x.source === "form" ? "parent's form" : x.source)}${x.changed_by ? `, ${h(x.changed_by)}` : ""})</span>`).join("<br>");
-    return `<tr><td>${h(label)}</td><td>${answer(p[field])}</td><td class="small">${hist || '<span class="muted">—</span>'}</td></tr>`;
+      <span class="muted">(${h(x.source === "form" ? "parent's form" : x.source === "merge" ? "merged update" : "edited")}${x.changed_by ? `, ${h(x.changed_by)}` : ""})</span>`).join("<br>");
+    return `<tr><td>${h(label)}</td><td>${answer(p[f])}</td><td class="small">${hist || '<span class="muted">—</span>'}</td></tr>`;
   }).join("");
 
   const feeRows = fees.results.map((f) => `
     <tr><td>${h(f.season)}</td><td>${h(cap(f.status))}</td><td>${f.paid_on ? h(fmtDate(f.paid_on)) : "—"}</td><td>${f.note ? h(f.note) : "—"}</td></tr>`).join("");
 
   return page(200, p.child_name, official, `
+    ${doneMessage(url)}
     <p class="crumbs"><a href="/admin">← All registrations</a></p>
     <h1>${h(p.child_name)}</h1>
-    <p class="admin-summary">Record #${p.id} · Received ${h(fmtDate(p.created_at))} · ${h(STATUS_NAMES[p.status] || p.status)}</p>
+    <p class="admin-summary">Record #${p.id} · Received ${h(fmtDate(p.created_at))} · ${h(STATUS_NAMES[p.status] || p.status)}
+      ${flags.length ? `<br>${flagTags(flags)}` : ""}</p>
     ${notices.join("")}
+
+    ${actionsCard(p, teams, today)}
 
     <div class="admin-grid">
       ${section("Child", dl([
@@ -245,90 +311,412 @@ async function playerRecord(env, official, id) {
     </section>`);
 }
 
-// ---- audit log -------------------------------------------------------------------
+// The buttons for what can be done with a record next, depending on its status.
+function actionsCard(p, teams, today) {
+  const post = (action, inner, cls = "") => `<form method="post" action="${recordPath(p.id)}/${action}" class="admin-inline ${cls}">${inner}</form>`;
+  const teamOptions = [...new Set([...(p.team ? [p.team] : []), ...teams])];
+  const parts = [];
 
-function audit(env, official, action, playerId, detail) {
-  return env.DB
-    .prepare("INSERT INTO audit_log (staff_email, action, player_id, detail) VALUES (?, ?, ?, ?)")
-    .bind(official.email, action, playerId, detail)
-    .run();
+  if (p.status === "new" && p.possible_duplicate_of) {
+    parts.push(`<div class="admin-action">
+      <h3>Review</h3>
+      <p>This form may be an update to an existing record. Compare the two, then merge it in or keep it
+      as a separate child. It can't be approved until then.</p>
+      <div class="admin-buttons">
+        <a class="btn btn-sm btn-green" href="${recordPath(p.id)}/compare">Compare and merge</a>
+        ${post("separate", `<button class="btn btn-sm btn-outline-green">Keep as a separate child</button>`)}
+      </div></div>`);
+  } else if (p.status === "new") {
+    parts.push(`<div class="admin-action">
+      <h3>Review</h3>
+      ${post("approve", `${select("team", "Team", teamOptions, p.team, { blank: "Not set yet" })}
+        <button class="btn btn-sm btn-green">Approve</button>`)}
+      ${p.has_medical ? '<p class="small">This form has disability or medical details: please read them before approving.</p>' : ""}
+      </div>`);
+  }
+  if (p.status === "new") {
+    parts.push(`<p class="small"><a class="danger-link" href="${recordPath(p.id)}/delete">Reject and delete this form…</a></p>`);
+  }
+  if (p.status === "active") {
+    parts.push(`<div class="admin-action">
+      <h3>Parent confirmed details are unchanged</h3>
+      ${post("confirm", `${select("how", "How", CONFIRM_HOW.map((x) => [x, cap(x)]), "phone")}
+        <button class="btn btn-sm btn-green">Mark confirmed today</button>`)}
+      </div>
+      <div class="admin-action">
+      <h3>Left the club</h3>
+      ${post("left", `${field("left_at", "Date left", today, { type: "date", required: true })}
+        <button class="btn btn-sm btn-outline-green">Mark as left</button>`)}
+      </div>`);
+  }
+  if (p.status === "left") {
+    parts.push(`<div class="admin-action"><h3>Left the club</h3>
+      ${post("rejoin", `<button class="btn btn-sm btn-outline-green">Mark as active again</button>`)}</div>`);
+  }
+  parts.push(`<div class="admin-action">
+    <h3>Leaving date</h3>
+    ${post("leaving-date", `${field("leaves_on", "Leaves junior section", p.leaves_on, { type: "date", required: true,
+      hint: "Change only for a child a year ahead or behind at school." })}
+      <button class="btn btn-sm btn-outline-green">Set by hand</button>`)}
+    ${p.leaves_on_override ? post("leaving-date", `<input type="hidden" name="reset" value="1">
+      <button class="btn btn-sm btn-outline-green">Go back to the worked-out date</button>`) : ""}
+    </div>`);
+
+  return `<section class="admin-card admin-actions-card">
+    <div class="admin-actions-head"><h2>Actions</h2>
+      <a class="btn btn-sm btn-green" href="${recordPath(p.id)}/edit">Edit details</a></div>
+    <div class="admin-actions-grid">${parts.join("")}</div>
+  </section>`;
 }
 
-// ---- page building -----------------------------------------------------------------
+// ---- comparing and merging a possible update ----------------------------------------------
 
-const SECURITY_HEADERS = {
-  "Content-Type": "text/html; charset=utf-8",
-  "Cache-Control": "no-store",
-  "X-Robots-Tag": "noindex, nofollow",
-  "Referrer-Policy": "no-referrer",
-  "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; " +
-    "font-src https://fonts.gstatic.com; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
-};
+async function comparePage(env, official, id, url) {
+  const u = await loadRecord(env.DB, id);
+  if (!u) return notFound(official, `No record #${id}`);
+  if (u.p.status !== "new" || !u.p.possible_duplicate_of) return redirect(recordPath(id));
+  const o = await loadRecord(env.DB, u.p.possible_duplicate_of);
+  if (!o) return notFound(official);
+  await audit(env, official, "view", o.p.id, `compared with possible update #${id}`);
 
-function page(status, title, official, body) {
-  const who = official ? `
-      <span class="admin-who">Signed in as <strong>${h(official.name || official.email)}</strong>
-        ${official.role ? `(${h(ROLE_NAMES[official.role] || official.role)})` : ""} ·
-        <a href="/cdn-cgi/access/logout">Sign out</a></span>` : "";
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="robots" content="noindex, nofollow">
-  <title>${h(title)} – KHCC officials</title>
-  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png">
-  <link href="https://fonts.googleapis.com/css2?family=Merriweather:wght@700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/styles.css">
-  <link rel="stylesheet" href="/css/admin.css">
-  <script src="/js/test-site.js"></script>
-</head>
-<body class="admin">
-  <header class="admin-bar">
-    <a class="admin-brand" href="/admin"><img src="/images/logo_128.png" alt="" width="32" height="32"> KHCC officials</a>
-    ${who}
-  </header>
-  <main class="admin-main">
-${body}
-  </main>
-</body>
-</html>`;
-  return new Response(html, { status, headers: SECURITY_HEADERS });
+  const before = flatten(recordValues(o));
+  const after = new Map(flatten(recordValues(u)).map(([k, , t]) => [k, t]));
+  const show = (t) => (t ? multiline(t) : '<span class="muted">—</span>');
+  const rows = before.map(([k, label, t]) => ({ label, old: t, now: after.get(k) }));
+  const diff = rows.filter((r) => r.old !== r.now);
+  const same = rows.filter((r) => r.old === r.now && (r.old || r.now));
+  const table = (list, cls = "") => `<div class="table-wrap"><table class="compare ${cls}">
+    <thead><tr><th>Question</th><th>Current record (#${o.p.id})</th><th>New form (#${id})</th></tr></thead>
+    <tbody>${list.map((r) => `<tr><td>${h(r.label)}</td><td>${show(r.old)}</td><td>${show(r.now)}</td></tr>`).join("")}</tbody>
+    </table></div>`;
+
+  return page(200, `Compare – ${o.p.child_name}`, official, `
+    ${doneMessage(url)}
+    <p class="crumbs"><a href="${recordPath(id)}">← Back to the new form</a></p>
+    <h1>Compare: ${h(o.p.child_name)}</h1>
+    <p class="admin-summary">Current record <a href="${recordPath(o.p.id)}">#${o.p.id}</a>
+      (${h(STATUS_NAMES[o.p.status])}${o.p.team ? `, ${h(o.p.team)}` : ""}, last confirmed ${h(fmtDate(o.p.last_confirmed_at))})
+      and new form <a href="${recordPath(id)}">#${id}</a> received ${h(fmtDate(u.p.created_at))}.</p>
+    ${o.p.status === "left" ? '<p class="notice notice-warn">The current record is marked as <strong>left</strong>. Merging won\'t change that: use "Mark as active again" on the record afterwards if the child is coming back.</p>' : ""}
+
+    <section class="admin-card">
+      <h2>Answers that differ (${diff.length})</h2>
+      ${diff.length ? table(diff, "compare-diff") : '<p class="muted">The new form\'s answers are all the same as the current record.</p>'}
+      <details class="compare-same"><summary>Answers that are the same (${same.length})</summary>${table(same)}</details>
+    </section>
+
+    <section class="admin-card">
+      <h2>What would you like to do?</h2>
+      <p><strong>Merge</strong> copies all the new form's answers and signatures into the current record, adds any consent
+      changes to its history, sets "last confirmed" to today, and removes the separate form. The record's team, status
+      and fees stay as they are.</p>
+      <div class="admin-buttons">
+        <form method="post" action="${recordPath(id)}/merge" class="admin-inline">
+          <input type="hidden" name="original_updated_at" value="${h(o.p.updated_at)}">
+          <input type="hidden" name="update_updated_at" value="${h(u.p.updated_at)}">
+          <button class="btn btn-sm btn-green">Merge into the current record</button>
+        </form>
+        <form method="post" action="${recordPath(id)}/separate" class="admin-inline">
+          <button class="btn btn-sm btn-outline-green">Keep as a separate child</button>
+        </form>
+      </div>
+    </section>`);
 }
 
-function section(title, content, extraClass = "") {
-  return `<section class="admin-card ${extraClass}"><h2>${h(title)}</h2>${content}</section>`;
+async function merge(env, official, id, form) {
+  const u = await loadRecord(env.DB, id);
+  if (!u) return notFound(official, `No record #${id}`);
+  if (u.p.status !== "new" || !u.p.possible_duplicate_of) return redirect(recordPath(id), "reviewed");
+  const o = await loadRecord(env.DB, u.p.possible_duplicate_of);
+  if (!o) return notFound(official);
+  const settings = await loadSettings(env.DB);
+
+  const v = recordValues(u);
+  const old = recordValues(o);
+  const changed = changedLabels(old, v);
+  const extra = {
+    leaves_on: o.p.leaves_on_override ? o.p.leaves_on : leavesOn(v.child_dob, settings.age_out_day),
+    form_version: u.p.form_version,
+    parent_signature: u.p.parent_signature, parent_signed_date: u.p.parent_signed_date,
+    child_signature: u.p.child_signature, child_signed_date: u.p.child_signed_date,
+  };
+  const db = env.DB;
+  try {
+    await db.batch([
+      unchangedSince(db, o.p.id, form.get("original_updated_at")),
+      unchangedSince(db, id, form.get("update_updated_at")),
+      ...writeStatements(db, o.p.id, v, old, { extra, source: "merge", changedBy: official.email }),
+      db.prepare("UPDATE players SET last_confirmed_at = datetime('now'), last_confirmed_how = 'merge', last_confirmed_by = ? WHERE id = ?")
+        .bind(official.email, o.p.id),
+      db.prepare("UPDATE players SET possible_duplicate_of = NULL WHERE possible_duplicate_of = ?").bind(id),
+      db.prepare("DELETE FROM players WHERE id = ?").bind(id),
+      db.prepare("INSERT OR IGNORE INTO fees (player_id, season) VALUES (?, (SELECT value FROM settings WHERE key = 'current_season'))").bind(o.p.id),
+      auditStatement(env, official, "merge", o.p.id,
+        `merged form #${id} (received ${u.p.created_at.slice(0, 10)}); changed: ${changed.join(", ") || "nothing"}`),
+    ]);
+  } catch (err) {
+    if (isStaleError(err)) return redirect(`${recordPath(id)}/compare`, "stale");
+    throw err;
+  }
+  return redirect(recordPath(o.p.id), "merged");
 }
 
-// A list of label / value pairs; rows with a null value are left out.
-function dl(rows) {
-  const items = rows.filter(([, v]) => v != null && v !== "");
-  return `<dl class="admin-dl">${items.map(([k, v]) => `<dt>${h(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
+async function separate(env, official, id) {
+  const p = await env.DB.prepare("SELECT possible_duplicate_of FROM players WHERE id = ?").bind(id).first();
+  if (!p) return notFound(official, `No record #${id}`);
+  const res = await env.DB.prepare(`UPDATE players SET possible_duplicate_of = NULL, updated_at = ${NOW_MS}
+    WHERE id = ? AND status = 'new' AND possible_duplicate_of IS NOT NULL`).bind(id).run();
+  if (!res.meta.changes) return redirect(recordPath(id), "reviewed");
+  await audit(env, official, "update", id, `kept as a separate child (not an update of #${p.possible_duplicate_of})`);
+  return redirect(recordPath(id), "separate");
 }
 
-// ---- formatting --------------------------------------------------------------------
+// ---- reviewing a new form -----------------------------------------------------------------
 
-function h(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+async function approve(env, official, id, form) {
+  const team = String(form.get("team") || "");
+  if (!(await teamAllowed(env.DB, team, null))) return redirect(recordPath(id));
+  const res = await env.DB.prepare(`UPDATE players SET status = 'active', team = ?, updated_at = ${NOW_MS}
+    WHERE id = ? AND status = 'new' AND possible_duplicate_of IS NULL`).bind(team || null, id).run();
+  if (!res.meta.changes) return redirect(recordPath(id), "reviewed");
+  await audit(env, official, "update", id, `approved${team ? `; team ${team}` : ""}`);
+  return redirect(recordPath(id), "approved");
 }
-const multiline = (s) => h(s).replace(/\n/g, "<br>");
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
-const answer = (v) => (v === "yes" ? '<span class="yes">Yes</span>' : v === "no" ? '<span class="no">No</span>' : '<span class="muted">—</span>');
-const tel = (s) => `<a href="tel:${h(String(s).replace(/[^\d+]/g, ""))}">${h(s)}</a>`;
-const mail = (s) => `<a href="mailto:${h(s)}">${h(s)}</a>`;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function fmtDate(s) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || "");
-  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : (s || "");
+async function deletePage(env, official, id) {
+  const p = await env.DB.prepare("SELECT id, status, child_name, created_at FROM players WHERE id = ?").bind(id).first();
+  if (!p) return notFound(official, `No record #${id}`);
+  if (p.status !== "new") {
+    return page(200, "Can't delete", official, `<p class="crumbs"><a href="${recordPath(id)}">← Back to the record</a></p>
+      <h1>Only new forms can be deleted</h1>
+      <p>This record has already been approved. If the child has left, use "Mark as left" instead.</p>`);
+  }
+  const updates = await env.DB.prepare("SELECT count(*) AS n FROM players WHERE possible_duplicate_of = ?").bind(id).first();
+  return page(200, "Delete form", official, `
+    <p class="crumbs"><a href="${recordPath(id)}">← Back to the form</a></p>
+    <h1>Reject and delete this form?</h1>
+    <section class="admin-card">
+      <p>The form for <strong>${h(p.child_name)}</strong>, received ${h(fmtDate(p.created_at))}, will be <strong>deleted
+      permanently</strong>, including its medical details, contacts, consents and fees. It can't be undone.
+      The audit log will only record that a form was deleted.</p>
+      ${updates.n ? `<p class="notice notice-warn">${updates.n} other form${updates.n > 1 ? "s were" : " was"} flagged as a possible update of
+        this one. ${updates.n > 1 ? "They" : "It"} will stay, as separate new form${updates.n > 1 ? "s" : ""}.</p>` : ""}
+      <p>Use this for spam, a form sent twice by mistake, or a child the club can't take.</p>
+      <form method="post" action="${recordPath(id)}/delete">
+        <label class="af-check"><input type="checkbox" name="confirm" value="yes" required>
+          I understand this form will be deleted permanently</label>
+        <div class="admin-buttons"><button class="btn btn-sm btn-danger">Delete the form</button>
+          <a href="${recordPath(id)}">Cancel</a></div>
+      </form>
+    </section>`);
 }
-const todayISO = () => new Date().toISOString().slice(0, 10);
-function ageOn(dob, iso) {
-  const [y, m, d] = dob.split("-").map(Number);
-  const [ty, tm, td] = iso.split("-").map(Number);
-  return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
+
+async function deleteForm(env, official, id, form) {
+  if (form.get("confirm") !== "yes") return redirect(`${recordPath(id)}/delete`);
+  const p = await env.DB.prepare("SELECT status, created_at FROM players WHERE id = ?").bind(id).first();
+  if (!p) return redirect("/admin", "deleted");
+  if (p.status !== "new") return redirect(recordPath(id), "reviewed");
+  await env.DB.batch([
+    env.DB.prepare("UPDATE players SET possible_duplicate_of = NULL WHERE possible_duplicate_of = ?").bind(id),
+    env.DB.prepare("DELETE FROM players WHERE id = ? AND status = 'new'").bind(id),
+    auditStatement(env, official, "delete", id, `new form rejected and deleted (received ${p.created_at.slice(0, 10)})`),
+  ]);
+  return redirect("/admin", "deleted");
+}
+
+// ---- other actions on a record ------------------------------------------------------------
+
+async function confirm(env, official, id, form) {
+  const how = String(form.get("how") || "");
+  if (!CONFIRM_HOW.includes(how)) return redirect(recordPath(id));
+  const res = await env.DB.prepare(`UPDATE players SET last_confirmed_at = datetime('now'), last_confirmed_how = ?,
+    last_confirmed_by = ?, updated_at = ${NOW_MS} WHERE id = ? AND status = 'active'`).bind(how, official.email, id).run();
+  if (!res.meta.changes) return redirect(recordPath(id));
+  await audit(env, official, "confirm", id, `parent confirmed details are unchanged (${how})`);
+  return redirect(recordPath(id), "confirmed");
+}
+
+async function markLeft(env, official, id, form) {
+  const date = String(form.get("left_at") || "");
+  const today = todayISO();
+  if (!isRealDate(date) || date > today || date < "2000-01-01") return badRequest(official, id, "Please enter the date the child left (not in the future).");
+  const res = await env.DB.prepare(`UPDATE players SET status = 'left', left_at = ?, updated_at = ${NOW_MS}
+    WHERE id = ? AND status = 'active'`).bind(date, id).run();
+  if (!res.meta.changes) return redirect(recordPath(id));
+  await audit(env, official, "update", id, "marked as left");
+  return redirect(recordPath(id), "left");
+}
+
+async function rejoin(env, official, id) {
+  const res = await env.DB.prepare(`UPDATE players SET status = 'active', left_at = NULL, updated_at = ${NOW_MS}
+    WHERE id = ? AND status = 'left'`).bind(id).run();
+  if (!res.meta.changes) return redirect(recordPath(id));
+  await audit(env, official, "update", id, "marked as active again");
+  return redirect(recordPath(id), "rejoined");
+}
+
+async function setLeavingDate(env, official, id, form) {
+  const p = await env.DB.prepare("SELECT child_dob FROM players WHERE id = ?").bind(id).first();
+  if (!p) return notFound(official, `No record #${id}`);
+  let date, override, detail;
+  if (form.get("reset") === "1") {
+    const settings = await loadSettings(env.DB);
+    date = leavesOn(p.child_dob, settings.age_out_day);
+    override = 0;
+    detail = "leaving date reset to the worked-out date";
+  } else {
+    date = String(form.get("leaves_on") || "");
+    if (!isRealDate(date) || date <= p.child_dob || date > `${Number(p.child_dob.slice(0, 4)) + 20}-12-31`) {
+      return badRequest(official, id, "Please enter a leaving date after the child's date of birth.");
+    }
+    override = 1;
+    detail = "leaving date set by hand";
+  }
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE players SET leaves_on = ?, leaves_on_override = ?, updated_at = ${NOW_MS} WHERE id = ?`).bind(date, override, id),
+    auditStatement(env, official, "update", id, detail),
+  ]);
+  return redirect(recordPath(id), "leaving");
+}
+
+const badRequest = (official, id, message) => page(400, "Not saved", official, `
+  <p class="crumbs"><a href="${recordPath(id)}">← Back to the record</a></p>
+  <h1>Not saved</h1><p class="notice notice-error">${h(message)}</p>`);
+
+// ---- editing ------------------------------------------------------------------------------
+
+async function editPage(env, official, id) {
+  const rec = await loadRecord(env.DB, id);
+  if (!rec) return notFound(official, `No record #${id}`);
+  await audit(env, official, "view", id, "edit form");
+  const f = { ...formValues(recordValues(rec)), team: rec.p.team || "" };
+  return editForm(200, official, rec.p, f, await activeTeams(env.DB), [], rec.p.updated_at);
+}
+
+async function saveEdit(env, official, id, form) {
+  const rec = await loadRecord(env.DB, id);
+  if (!rec) return notFound(official, `No record #${id}`);
+  const d = {};
+  for (const k of new Set(form.keys())) {
+    const all = form.getAll(k).map(String);
+    d[k] = all.length > 1 ? all : all[0];
+  }
+  const teams = await activeTeams(env.DB);
+  const settings = await loadSettings(env.DB);
+  const { errors, value: v } = checkAnswers(d, todayISO(), settings.age_out_day, { official: true });
+  const team = typeof d.team === "string" ? d.team : "";
+  if (!(await teamAllowed(env.DB, team, rec.p.team))) errors.push("Please choose a team from the list.");
+  const again = (status, errs) => editForm(status, official, rec.p, d, teams, errs, d.updated_at);
+  if (errors.length) return again(400, errors);
+
+  const old = recordValues(rec);
+  const changed = changedLabels(old, v);
+  if ((team || null) !== (rec.p.team || null)) changed.push("Team");
+  if (!changed.length) return redirect(recordPath(id), "nochange");
+
+  const db = env.DB;
+  const extra = {
+    team: team || null,
+    leaves_on: rec.p.leaves_on_override ? rec.p.leaves_on : leavesOn(v.child_dob, settings.age_out_day),
+  };
+  try {
+    await db.batch([
+      unchangedSince(db, id, d.updated_at),
+      ...writeStatements(db, id, v, old, { extra, source: "admin", changedBy: official.email }),
+      auditStatement(env, official, "update", id, `edited: ${changed.join(", ")}`),
+    ]);
+  } catch (err) {
+    if (isStaleError(err)) {
+      return again(409, ["Someone else saved changes to this record after you opened it, so your changes haven't been saved. " +
+        "Open the record again to see their changes, then make yours."]);
+    }
+    throw err;
+  }
+  return redirect(recordPath(id), "saved");
+}
+
+function editForm(status, official, p, f, teams, errors, updatedAt) {
+  const v = (k) => (Array.isArray(f[k]) ? f[k][0] : f[k]) ?? "";
+  const arr = (k) => [].concat(f[k] ?? []);
+  const grid = (...items) => `<div class="af-grid">${items.join("")}</div>`;
+  const teamOptions = [...new Set([...(p.team ? [p.team] : []), ...teams])];
+  const consentLabels = Object.fromEntries(CONSENTS);
+
+  return page(status, `Edit – ${p.child_name}`, official, `
+    <p class="crumbs"><a href="${recordPath(p.id)}">← Back to the record</a></p>
+    <h1>Edit: ${h(p.child_name)}</h1>
+    <p class="admin-summary">Record #${p.id}. Every change is written to the audit log; consent changes are also added to the consent history.</p>
+    ${errors.length ? `<div class="notice notice-error" role="alert"><strong>Not saved:</strong>
+      <ul>${errors.map((e) => `<li>${h(e)}</li>`).join("")}</ul></div>` : ""}
+
+    <form method="post" action="${recordPath(p.id)}/edit" class="admin-form">
+      <input type="hidden" name="updated_at" value="${h(updatedAt)}">
+
+      ${section("Club", grid(select("team", "Team", teamOptions, v("team"), { blank: "Not set" })))}
+
+      ${section("Child", grid(
+        field("child_name", "Full name", v("child_name"), { required: true }),
+        field("child_dob", "Date of birth", v("child_dob"), { type: "date", required: true }),
+        select("school_year", "School year (as entered by the parent)", SCHOOL_YEARS, v("school_year"), { blank: "Choose…" }),
+      ))}
+
+      ${section("Parent / legal guardian", grid(
+        field("parent_name", "Name", v("parent_name"), { required: true }),
+        field("parent_relationship", "Relationship to child", v("parent_relationship"), { required: true }),
+        area("address", "Address", v("address"), { required: true }),
+        field("postcode", "Postcode", v("postcode"), { required: true, max: 10 }),
+        field("email", "Email", v("email"), { type: "email", required: true, max: 254 }),
+        field("mobile", "Mobile", v("mobile"), { type: "tel", required: true, max: 25 }),
+        field("home_tel", "Home telephone", v("home_tel"), { type: "tel", max: 25 }),
+        field("work_tel", "Work telephone", v("work_tel"), { type: "tel", max: 25 }),
+      ))}
+
+      ${section(CONTACT_KINDS.parent2, `<p class="small muted">Leave all of these blank if there isn't one. Name and mobile are needed otherwise.</p>` + grid(
+        field("parent2_name", "Name", v("parent2_name")),
+        field("parent2_relationship", "Relationship to child", v("parent2_relationship")),
+        field("parent2_mobile", "Mobile", v("parent2_mobile"), { type: "tel", max: 25 }),
+        field("parent2_email", "Email", v("parent2_email"), { type: "email", max: 254 }),
+        field("parent2_work_tel", "Work telephone", v("parent2_work_tel"), { type: "tel", max: 25 }),
+        area("parent2_address", "Address, if different", v("parent2_address")),
+      ))}
+
+      ${section(CONTACT_KINDS.emergency, grid(
+        field("emergency_name", "Name", v("emergency_name"), { required: true }),
+        field("emergency_relationship", "Relationship to child", v("emergency_relationship"), { required: true }),
+        field("emergency_tel", "Telephone", v("emergency_tel"), { type: "tel", required: true, max: 25 }),
+      ))}
+
+      ${section(CONTACT_KINDS.emergency2, `<p class="small muted">Leave all of these blank if there isn't one.</p>` + grid(
+        field("emergency2_name", "Name", v("emergency2_name")),
+        field("emergency2_relationship", "Relationship to child", v("emergency2_relationship")),
+        field("emergency2_tel", "Telephone", v("emergency2_tel"), { type: "tel", max: 25 }),
+      ))}
+
+      ${section("Disability and medical", grid(
+        yesNo("disability", "Disability", v("disability")),
+        checks("disability_type", "Type (if yes)", DISABILITY_TYPES, arr("disability_type")),
+        field("disability_other", "Other: details", v("disability_other")),
+        area("medical", "Medical information", v("medical"), { max: 2000 }),
+        field("doctor", "Doctor (GP)", v("doctor"), { required: true }),
+        field("doctor_tel", "Doctor's telephone", v("doctor_tel"), { type: "tel", required: true, max: 25 }),
+      ), "admin-card-medical")}
+
+      ${section("Cricket experience", grid(
+        yesNo("played_before", "Played cricket before", v("played_before")),
+        checks("played_where", "Where (if yes)", PLAYED_WHERE, arr("played_where")),
+        field("played_club", "Club", v("played_club")),
+        field("played_other", "Other: details", v("played_other")),
+      ))}
+
+      ${section("Consents", `<p class="small muted">Only change these when the parent (or player) has told the club.
+        The record keeps who changed them and when.</p>` + grid(
+        ...PARENT_CONSENTS.map((c) => yesNo(c, consentLabels[c], v(c))),
+        yesNo("c_photo_child", consentLabels.c_photo_child, v("c_photo_child"), { blank: "Not given" }),
+      ))}
+
+      <div class="admin-buttons">
+        <button class="btn btn-green">Save changes</button>
+        <a href="${recordPath(p.id)}">Cancel</a>
+      </div>
+    </form>`);
 }

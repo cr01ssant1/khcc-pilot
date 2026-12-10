@@ -37,3 +37,40 @@ body.admin { background: var(--green-50); color: var(--ink); font-family: "Inter
 .tag-warn { background: var(--gold-100); }
 .notice { background: #eef3ef; border-radius: var(--radius); padding: .7rem 1rem; margin: 0 0 1rem; }
 .notice-warn { background: var(--gold-100); border: 1px solid var(--gold-400); }
+
+/* Stage 3b: actions, forms, compare */
+.notice-ok { background: #e3f3e7; border: 1px solid #9fcfaa; }
+.notice-error { background: #fbe9e9; border: 1px solid #e0a3a3; }
+.notice-error ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+.row-left td { color: var(--muted); }
+
+.admin-actions-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .5rem; }
+.admin-actions-head h2 { margin: 0; }
+.admin-actions-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .75rem 1.5rem; }
+.admin-action h3 { font-size: .95rem; margin: .5rem 0 .4rem; color: var(--green-800); }
+.admin-action p { margin: .3rem 0; }
+.admin-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; margin: 0 0 .4rem; }
+.admin-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-top: .75rem; }
+.admin button { font: inherit; cursor: pointer; }
+.btn-danger { background: #b33; color: var(--white); }
+.btn-danger:hover { background: #922; }
+.danger-link { color: #b33; }
+
+.af-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem 1rem; }
+.af { display: flex; flex-direction: column; gap: .25rem; font-size: .9rem; }
+.af > span, .af legend { color: var(--muted); }
+.af-wide { grid-column: 1 / -1; }
+.admin input[type="text"], .admin input[type="email"], .admin input[type="tel"], .admin input[type="date"],
+.admin select, .admin textarea {
+  font: inherit; padding: .45rem .55rem; border: 1px solid #c9d6cc; border-radius: 6px; background: var(--white); color: var(--ink);
+}
+.admin-inline .af { min-width: 10rem; }
+.admin fieldset.af { border: 0; padding: 0; margin: 0; display: flex; flex-flow: row wrap; gap: .3rem 1rem; }
+.admin fieldset.af legend { width: 100%; padding: 0; margin-bottom: .2rem; }
+.af-check { display: inline-flex; align-items: center; gap: .35rem; font-size: .92rem; }
+
+.compare-diff td:nth-child(2) { background: #fdf3df; }
+.compare-diff td:nth-child(3) { background: #e3f3e7; }
+.compare td { width: 33%; }
+.compare-same { margin-top: 1rem; }
+.compare-same summary { cursor: pointer; color: var(--green-800); font-weight: 600; }

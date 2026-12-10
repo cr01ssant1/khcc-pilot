@@ -15,14 +15,14 @@ export const FORM_VERSION = "2026-12";
 const MIN_FILL_MS = 5000;     // nobody completes this form in under 5 seconds
 const MAX_BODY_BYTES = 50000;
 
-const SCHOOL_YEARS = ["Reception", ...Array.from({ length: 11 }, (_, i) => `Year ${i + 1}`)];
-const DISABILITY_TYPES = ["Visual impairment", "Hearing impairment", "Physical disability",
+export const SCHOOL_YEARS = ["Reception", ...Array.from({ length: 11 }, (_, i) => `Year ${i + 1}`)];
+export const DISABILITY_TYPES = ["Visual impairment", "Hearing impairment", "Physical disability",
   "Learning disability", "Multiple disability", "Other"];
-const PLAYED_WHERE = ["Primary school", "Secondary school", "Local authority coaching",
+export const PLAYED_WHERE = ["Primary school", "Secondary school", "Local authority coaching",
   "Club", "County", "Other"];
 
 // Section 6 consents, in form order. All are stored and recorded in consent_history.
-const PARENT_CONSENTS = ["c_legal", "c_accurate", "c_participate", "c_medical",
+export const PARENT_CONSENTS = ["c_legal", "c_accurate", "c_participate", "c_medical",
   "c_no_other_conditions", "p_changing", "p_conduct", "p_transport", "p_helmets",
   "p_photography", "c_responsibilities", "c_photo_parent"];
 
@@ -132,7 +132,7 @@ async function turnstileOk(secret, token) {
 
 // ---- settings and dates ------------------------------------------------------
 
-async function loadSettings(db) {
+export async function loadSettings(db) {
   const { results } = await db.prepare("SELECT key, value FROM settings").all();
   const settings = Object.fromEntries(results.map((r) => [r.key, r.value]));
   if (!/^\d{2}-\d{2}$/.test(settings.age_out_day || "")) throw new Error("age_out_day setting missing");
@@ -157,7 +157,7 @@ export function ageOn(dob, isoDate) {
   return age;
 }
 
-function isRealDate(s) {
+export function isRealDate(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
@@ -194,7 +194,10 @@ const PHONE_LABELS = {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const POSTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
 
-export function checkAnswers(d, today, ageOutDay) {
+// official: true when an admin edits a record. Then the leaving-date check is skipped
+// (an aged-out record can still be corrected), signatures aren't asked for (they record
+// what the parent signed), and the player's own consent is optional at any age.
+export function checkAnswers(d, today, ageOutDay, { official = false } = {}) {
   const errors = [];
   const v = {};
   let missing = false;
@@ -231,7 +234,7 @@ export function checkAnswers(d, today, ageOutDay) {
     errors.push("Please check the child's date of birth.");
   } else {
     v.leaves_on = leavesOn(v.child_dob, ageOutDay);
-    if (v.leaves_on < today) {
+    if (v.leaves_on < today && !official) {
       errors.push("This form is for players up to the end of Year 11. Please contact the club about older players.");
     }
   }
@@ -319,6 +322,11 @@ export function checkAnswers(d, today, ageOutDay) {
   for (const name of PARENT_CONSENTS) {
     v[name] = yesNo(name);
     if (MUST_BE_YES[name] && v[name] === "no") errors.push(MUST_BE_YES[name]);
+  }
+  if (official) {
+    v.c_photo_child = ["yes", "no"].includes(text(d.c_photo_child)) ? text(d.c_photo_child) : null;
+    if (missing) errors.unshift("Please complete all the required answers.");
+    return { errors: [...new Set(errors)], value: v };
   }
   v.parent_signature = get("parent_signature");
   v.parent_signed_date = today;   // signed on the day the form is received

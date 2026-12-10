@@ -33,6 +33,15 @@ When we build it, the SQL below becomes the first migration file (`migrations/00
 - Section 7 (the player's own consent) is for ages **12–16**, worked out on the date the form is submitted.
 - A child registered under 12 is flagged **"now 12 – needs player's own consent"** once they turn 12, to be collected at the next yearly check.
 
+### Reviewing new forms
+- Every new form starts as **New – not reviewed**. An admin or the Welfare Officer reviews it and either:
+  - **Approves** it: status becomes **Active**, and the team can be set at the same time. Logged in the audit log (who, when).
+  - **Rejects and deletes** it: for spam that got past the checks, a form sent twice by mistake, or a child the club can't take. It asks for confirmation first, then deletes the form completely (medical details, contacts, consent history and fees too). The audit log keeps only that a form was deleted, never its details.
+- **A possible update can't be approved directly.** It must first be **merged** into the existing record or **kept as a separate child**, so the same child never has two active records.
+- New forms with a disability or any medical information show a **"medical details to read"** marker. This is a reminder, not a required step.
+- **No email to the parent on approval.** They already get a "we've received it" email, and the coach will be in touch.
+- Approval doesn't depend on fees. Fees are tracked separately.
+
 ### Parents updating details
 - At launch there are two routes:
   1. The parent contacts the club, and an official makes the change in the admin screens. The change is logged.
@@ -318,7 +327,7 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 1. **Stage 2 – saving forms (dev only).** D1 databases and tables, the submit Worker with all five spam checks, server-side checks, possible-duplicate flagging, fee row creation, the two emails (placeholder domain), and the form changes above. Saved test data is checked through Cloudflare's D1 console.
 2. **Stage 3 – officials' area.** Built in three parts:
    - **3a (built):** Access login (email code) on `/admin`, the server re-checks the Access token and the `staff` table, new forms list, all players, full record view for admins and the Welfare Officer, every view in the audit log. Read only. Coaches and the Treasurer see "coming soon".
-   - **3b:** editing, confirming, merging possible updates, flags.
+   - **3b (built):** reviewing new forms (approve with team / reject and delete), comparing and merging possible updates (or keeping them separate), editing every answer (same checks as the parent's form), "parent confirmed details" (phone / email / in person), marking left and undoing it, leaving-date override, flags (aged out, not confirmed in 12 months, 12+ without own photo consent, school year not matching date of birth, medical details to read). Changes are accepted only from the admin pages (Origin check), are refused if someone else saved the record in the meantime, and are written to the audit log in the same transaction. The team list in the dev database is a placeholder (All Stars, U9, U11, U13, U15, Girls); the real list comes with 3c.
    - **3c:** teams, staff, coach and Treasurer views, fees, downloads.
 
    Overall scope: Cloudflare Access login, role checks from the `staff` table, audit log, and admin screens:
@@ -346,6 +355,7 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 - [ ] Committee has agreed retention periods for medical details and for whole records
 - [ ] Committee sign-off that the club, as data controller, is happy to hold this data online
 - [ ] Club domain set up in Cloudflare, and the placeholder domain replaced (emails, Turnstile, Access, `js/test-site.js`)
+- [ ] Live Access application for `/admin` created (One-time PIN login, policy listing officials' emails only), with **session duration 2 hours** (the default is 24 hours), and its AUD tag set as `ACCESS_AUD` in `wrangler.jsonc`. The dev application already has a 2-hour session.
 - [ ] At least two admins added to `staff`
 - [ ] Team list loaded into `teams`
 
