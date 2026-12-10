@@ -316,7 +316,12 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 ## Build stages
 
 1. **Stage 2 – saving forms (dev only).** D1 databases and tables, the submit Worker with all five spam checks, server-side checks, possible-duplicate flagging, fee row creation, the two emails (placeholder domain), and the form changes above. Saved test data is checked through Cloudflare's D1 console.
-2. **Stage 3 – officials' area.** Cloudflare Access login, role checks from the `staff` table, audit log, and admin screens:
+2. **Stage 3 – officials' area.** Built in three parts:
+   - **3a (built):** Access login (email code) on `/admin`, the server re-checks the Access token and the `staff` table, new forms list, all players, full record view for admins and the Welfare Officer, every view in the audit log. Read only. Coaches and the Treasurer see "coming soon".
+   - **3b:** editing, confirming, merging possible updates, flags.
+   - **3c:** teams, staff, coach and Treasurer views, fees, downloads.
+
+   Overall scope: Cloudflare Access login, role checks from the `staff` table, audit log, and admin screens:
    - new forms list, with a count of unreviewed forms
    - possible duplicates: compare and merge
    - player records: edit, confirm, mark left, leaving-date override
@@ -324,6 +329,12 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
    - teams and staff
    - fees and "start new season"
    - admin-only, logged downloads (no medical details unless the Welfare Officer is downloading)
+
+   **Keeping under Cloudflare Access's free user limit (50 seats):**
+   - The Access login rule allows only named email addresses (the officials), not "anyone", so only they can ever use a seat.
+   - The staff screen shows how many officials have access, out of 50, with a warning from 40.
+   - Once the club's domain is set up: a weekly check (Cron Trigger) emails the admins if the count reaches 40.
+   - In Zero Trust settings, seat expiration is turned on (e.g. 3 months), so people who stop logging in free their seat.
 3. **Later stages:** parents editing their own record by emailed link; moving to a club-owned Cloudflare account; longer backups.
 
 ## Go-live checklist

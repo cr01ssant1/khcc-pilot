@@ -46,6 +46,8 @@ Needs Node.js. Once, after cloning: `npm install`.
 - `npm run dev` – run the site and the form's server code at http://127.0.0.1:8787 (uses the local database)
 - `npm run db:migrate:dev` – apply new migrations to the dev site's database on Cloudflare
 
+The officials' area is at `/admin` (http://127.0.0.1:8787/admin locally). On Cloudflare it's behind a Cloudflare Access login (email code); locally there's no login, so put `DEV_ADMIN_EMAIL=<your email>` in `.dev.vars` to act as that official. Officials must also be in the database's `staff` table.
+
 Server code is in `src/`, database changes in `migrations/`. The plan is in `docs/registration-database-schema.md`.
 
 ## Notes

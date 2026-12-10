@@ -15,6 +15,8 @@ Last updated: 22 November 2026.
 - [ ] **Confirm the Welfare Officer details.** The name, email and phone are placeholders: `[Welfare Officer name]`, `welfare@example.com` and `07700 900000`. Replace them in both places in `junior-registration.html`. Each place is marked with a `TODO` comment: the "Questions or concerns?" card above Submit, and the thank-you message.
 - [ ] **Link the privacy statement.** The GDPR note at the top of the form mentions the club's privacy statement but doesn't link to it. Add the link once the URL is known, for example if it's on Play-Cricket like the policies.
 
+- [ ] **Set up Cloudflare billing alerts.** Zero Trust (used for the officials' login) is on the Free plan, but a card is on file and Cloudflare's terms say it can be charged for "usage that exceeds free limits". In the Cloudflare dashboard: check **Zero Trust → Settings → Billing** shows the Free plan at £0, and add a billing / usage-based billing alert under **Manage account → Notifications** if one is offered. Also turn on seat expiration in Zero Trust so officials who stop logging in free their seat.
+
 ## Suggested improvements
 
 - [ ] **Register siblings without retyping.** Add "Register another child" to the thank-you screen, keeping the parent, address and emergency contact details. This saves families with several juniors a lot of typing.

@@ -1,0 +1,39 @@
+/* Officials' area (/admin). Built on the site's colours in styles.css. */
+body.admin { background: var(--green-50); color: var(--ink); font-family: "Inter", system-ui, sans-serif; }
+
+.admin-bar {
+  display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; justify-content: space-between;
+  background: var(--green-900); color: var(--white); padding: .7rem 1.25rem;
+}
+.admin-bar a { color: var(--white); }
+.admin-brand { display: inline-flex; align-items: center; gap: .6rem; font-family: "Merriweather", serif; font-weight: 700; text-decoration: none; }
+.admin-who { font-size: .9rem; }
+
+.admin-main { max-width: var(--max); margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+.admin-main h1 { font-family: "Merriweather", serif; color: var(--green-800); font-size: 1.8rem; margin: .25rem 0 .5rem; }
+.admin-main h2 { font-family: "Merriweather", serif; color: var(--green-800); font-size: 1.15rem; margin: 0 0 .75rem; }
+.admin-summary { color: var(--muted); margin: 0 0 1.25rem; }
+.crumbs { margin: 0; font-size: .95rem; }
+
+.admin-card { background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.1rem 1.25rem; margin-bottom: 1.25rem; }
+.admin-card-medical { border-left: 4px solid var(--gold-500); }
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 1.25rem; }
+
+.table-wrap { overflow-x: auto; }
+.admin table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.admin th, .admin td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid #e3ebe5; vertical-align: top; }
+.admin th { font-weight: 600; color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.admin tbody tr:hover { background: #f6faf7; }
+
+.admin-dl { display: grid; grid-template-columns: minmax(8rem, 40%) 1fr; gap: .4rem 1rem; margin: 0; }
+.admin-dl dt { color: var(--muted); font-size: .9rem; }
+.admin-dl dd { margin: 0; overflow-wrap: anywhere; }
+
+.muted { color: var(--muted); }
+.small { font-size: .88rem; }
+.yes { color: var(--green-700); font-weight: 600; }
+.no { color: #b33; font-weight: 600; }
+.tag { display: inline-block; font-size: .78rem; font-weight: 600; padding: .1rem .45rem; border-radius: 999px; background: #e9eee9; color: var(--ink); white-space: nowrap; }
+.tag-warn { background: var(--gold-100); }
+.notice { background: #eef3ef; border-radius: var(--radius); padding: .7rem 1rem; margin: 0 0 1rem; }
+.notice-warn { background: var(--gold-100); border: 1px solid var(--gold-400); }

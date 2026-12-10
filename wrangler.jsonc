@@ -12,11 +12,11 @@
   },
 
   // Pages, styles, scripts and images are served straight from the repo.
-  // Only /api/* runs the Worker code in src/.
+  // Only /api/* and the officials' area (/admin) run the Worker code in src/.
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/admin", "/admin/*"]
   },
 
   // ---- Production (Live branch) ----
@@ -35,9 +35,16 @@
   ],
   // Placeholder addresses until the club's domain is set up (see src/email.js).
   // TURNSTILE_SECRET for production is a secret: `wrangler secret put TURNSTILE_SECRET`.
+  // ACCESS_AUD for production is empty until the live Access application exists,
+  // so the officials' area refuses everyone on the public site until then.
   "vars": {
     "CLUB_EMAIL": "juniors@example.org",
-    "FROM_EMAIL": "registrations@example.org"
+    "FROM_EMAIL": "registrations@example.org",
+    "ACCESS_TEAM_DOMAIN": "https://khcc.cloudflareaccess.com",
+    "ACCESS_AUD": "",
+    // Local testing only: set in .dev.vars to pretend to be signed in. Ignored anywhere
+    // except 127.0.0.1 / localhost (see src/auth.js). Leave empty here.
+    "DEV_ADMIN_EMAIL": ""
   },
 
   // ---- Previews (dev and other branches): dev database, Turnstile test key ----
@@ -56,6 +63,10 @@
     "vars": {
       "CLUB_EMAIL": "juniors@example.org",
       "FROM_EMAIL": "registrations@example.org",
+      // Cloudflare Access application "KHCC admin (dev)", which guards /admin on the dev site.
+      // Identifiers, not secrets.
+      "ACCESS_TEAM_DOMAIN": "https://khcc.cloudflareaccess.com",
+      "ACCESS_AUD": "caddbe34bb45f903e8c0202e78e39a405f295acf720e6122a08490e09c7a7395",
       // Cloudflare's published Turnstile TEST secret: always passes. Not a real secret.
       "TURNSTILE_SECRET": "1x0000000000000000000000000000000AA"
     }
