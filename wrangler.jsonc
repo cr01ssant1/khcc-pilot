@@ -20,6 +20,12 @@
   },
 
   // ---- Production (Live branch) ----
+  // The club's domain. Cloudflare attaches it to the Worker (and creates its DNS record)
+  // when the Live branch is deployed. Previews ignore it and stay on workers.dev.
+  // www is not listed: a Cloudflare redirect rule sends www to this address.
+  "routes": [
+    { "pattern": "keymerandhassockscc.co.uk", "custom_domain": true }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -33,13 +39,13 @@
   "ratelimits": [
     { "name": "SUBMIT_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
   ],
-  // Placeholder addresses until the club's domain is set up (see src/email.js).
+  // Club email addresses. Nothing is sent until the EMAIL binding is added (see src/email.js).
   // TURNSTILE_SECRET for production is a secret: `wrangler secret put TURNSTILE_SECRET`.
   // ACCESS_AUD for production is empty until the live Access application exists,
   // so the officials' area refuses everyone on the public site until then.
   "vars": {
-    "CLUB_EMAIL": "juniors@example.org",
-    "FROM_EMAIL": "registrations@example.org",
+    "CLUB_EMAIL": "juniors@keymerandhassockscc.co.uk",
+    "FROM_EMAIL": "juniors@keymerandhassockscc.co.uk",
     "ACCESS_TEAM_DOMAIN": "https://khcc.cloudflareaccess.com",
     "ACCESS_AUD": "",
     // Local testing only: set in .dev.vars to pretend to be signed in. Ignored anywhere
@@ -61,8 +67,8 @@
       { "name": "SUBMIT_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
     ],
     "vars": {
-      "CLUB_EMAIL": "juniors@example.org",
-      "FROM_EMAIL": "registrations@example.org",
+      "CLUB_EMAIL": "juniors@keymerandhassockscc.co.uk",
+      "FROM_EMAIL": "juniors@keymerandhassockscc.co.uk",
       // Cloudflare Access application "KHCC admin (dev)", which guards /admin on the dev site.
       // Identifiers, not secrets.
       "ACCESS_TEAM_DOMAIN": "https://khcc.cloudflareaccess.com",

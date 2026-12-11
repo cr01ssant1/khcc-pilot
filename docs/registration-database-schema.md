@@ -49,8 +49,8 @@ When we build it, the SQL below becomes the first migration file (`migrations/00
 - **Later stage:** parents edit their own record through an emailed one-time secure link. This needs the club's domain and parent-facing security, so it comes after go-live.
 
 ### Emails
-These use the club's domain. Until it's set up, the code uses a placeholder domain.
-- **To the club** (one address, e.g. `juniors@<domain>`): "a new junior registration has arrived – log in to view it", or "…possibly an update to an existing player". **No names or details** in the email.
+These use the club's domain, `keymerandhassockscc.co.uk`. Both are sent from `juniors@keymerandhassockscc.co.uk`.
+- **To the club** (`juniors@keymerandhassockscc.co.uk`, forwarded to the junior section officials): "a new junior registration has arrived – log in to view it", or "…possibly an update to an existing player". **No names or details** in the email.
 - **To the parent:** "we've received [child's first name]'s registration". Nothing else: no medical details, no copy of their answers. Parents can still print their answers from the thank-you page.
 
 ### Fees (Treasurer)
@@ -354,7 +354,21 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 - [ ] Privacy notice published on the site. The form already says data is used "in accordance with the privacy statement on our website".
 - [ ] Committee has agreed retention periods for medical details and for whole records
 - [ ] Committee sign-off that the club, as data controller, is happy to hold this data online
-- [ ] Club domain set up in Cloudflare, and the placeholder domain replaced (emails, Turnstile, Access, `js/test-site.js`)
+- [x] Club domain bought in Cloudflare: `keymerandhassockscc.co.uk`
+- [x] Placeholder domain replaced in the code: email addresses in `wrangler.jsonc`, the live address in `js/test-site.js` and the README, and the domain attached to the Worker (`routes` in `wrangler.jsonc`, takes effect when `Live` is deployed)
+- [ ] `www.keymerandhassockscc.co.uk` redirects to `keymerandhassockscc.co.uk` (Cloudflare dashboard → the domain → Rules → "Redirect from WWW to root" template). The rule needs a proxied DNS record for `www` to act on, e.g. `AAAA www → 100::` like the `dev` one; there is none yet.
+- [ ] Live Turnstile widget created (Cloudflare dashboard → Turnstile) for hostnames `keymerandhassockscc.co.uk` and `khcc-pilot.toggle-envies-3b.workers.dev`; its site key set in `js/junior-registration.js` and its secret set with `wrangler secret put TURNSTILE_SECRET`
+- [ ] Email forwarding for `juniors@` (and `welfare@`) set up, and the `EMAIL` sending binding added to `wrangler.jsonc` (see `src/email.js`)
+- [ ] **Emails reach inboxes, not junk** (the two emails in `src/email.js`):
+  - [ ] SPF and DKIM records added for the domain (Cloudflare offers to add them when email sending is set up)
+  - [ ] DMARC record added, starting at `p=none` with reports going to a club address; moved to `p=reject` after a few weeks of clean reports
+  - [ ] `FROM_EMAIL` is a real address that receives replies (e.g. `juniors@`, not `noreply@`), forwarded to an official, with the same sender name every time: "Keymer & Hassocks Cricket Club"
+  - [ ] Emails stay plain: no attachments or images, and any link points to the club's own domain (never a link shortener)
+  - [ ] Test registrations sent to Gmail, Outlook/Hotmail and iCloud addresses land in the inbox, and mail-tester.com shows no setup problems
+  - [ ] Thank-you page tells parents to check junk for the confirmation email and mark it "not spam" if it's there
+  - [ ] DMARC reports are being read (e.g. Cloudflare's DMARC Management)
+  - [ ] Until email is set up, `keymerandhassockscc.co.uk` itself has the same "sends no email" records (`v=spf1 -all`, `p=reject` DMARC); added December 2026. **Replace them** with the real SPF and DMARC records when email sending is set up, or the club's own emails will be rejected.
+  - [x] Any second domain the club owns has "sends no email" records (`v=spf1 -all`, `p=reject` DMARC), so it can't be used to fake club emails. Done for `keymerandhassocks.cc` (unused, expires December 2027).
 - [ ] Live Access application for `/admin` created (One-time PIN login, policy listing officials' emails only), with **session duration 2 hours** (the default is 24 hours), and its AUD tag set as `ACCESS_AUD` in `wrangler.jsonc`. The dev application already has a 2-hour session.
 - [ ] At least two admins added to `staff`
 - [ ] Team list loaded into `teams`
@@ -365,11 +379,14 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 - [ ] The age-group cut-off date, for the suggested age group
 - [ ] Retention periods (committee)
 - [ ] The privacy notice
-- [ ] The domain, and which address the "new form" emails go to
+- [x] The domain: `keymerandhassockscc.co.uk` (bought)
+- [ ] Which officials' inboxes `juniors@` and `welfare@` forward to
+- [ ] Whether the club wants proper mailboxes on the domain or Cloudflare's free forwarding. The club is a CASC, not a registered charity, so Google's and Microsoft's free nonprofit offers don't apply. Options: Cloudflare forwarding (free; officials reply from personal addresses), Zoho Mail's free plan (real mailboxes, small number of users), or one paid Microsoft 365 / Google Workspace mailbox with `welfare@` etc. as extra addresses. Decide before the email DNS records are set up, because forwarding and mailboxes need different records.
 - [ ] Who the first two admins are
 - [ ] What medical information coaches see (see *Who sees what*)
 
 ## Known risks
 
 - **Backups:** D1's built-in restore (Time Travel) covers only **7 days** on the free plan. The Workers Paid plan (about $5 a month) raises it to 30 days. To be raised with the club; not a blocker for building.
+- **Email deliverability:** a brand-new domain has no sending history, so inboxes are more cautious with it at first. Keep the registration emails separate from any future newsletters or bulk emails: send those through a separate service on a subdomain (e.g. `news.`), so spam complaints about them can't affect the registration emails.
 - **Account ownership:** the Worker, database and GitHub repo are in personal accounts. If that person steps back, the club could lose access to its members' data. Moving to a club-owned Cloudflare account, with two admins, is deferred to a later stage.

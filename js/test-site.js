@@ -1,16 +1,18 @@
 // Marks every copy of the site that is NOT the public site as a test site:
 // adds "DEV – " to the browser tab title and a red banner at the top of the page.
-// Public site = the Live branch on Cloudflare. Everything else counts as a test
-// site: the dev preview (dev-khcc-pilot…workers.dev), other branch previews,
-// and local copies (localhost or a file opened straight from disk).
+// Public site = the Live branch on Cloudflare, at the club's domain (or its original
+// workers.dev address). Everything else counts as a test site: the dev preview
+// (dev-khcc-pilot…workers.dev), other branch previews, and local copies (localhost
+// or a file opened straight from disk).
 (function () {
-  const LIVE_HOST = "khcc-pilot.toggle-envies-3b.workers.dev";
+  const LIVE_HOST = "keymerandhassockscc.co.uk";
+  const OLD_LIVE_HOST = "khcc-pilot.toggle-envies-3b.workers.dev";
   const host = location.hostname;
 
   const isTestSite =
     location.protocol === "file:" ||
     host === "localhost" || host === "127.0.0.1" ||
-    (host.endsWith(".workers.dev") && host !== LIVE_HOST);
+    (host.endsWith(".workers.dev") && host !== OLD_LIVE_HOST);
 
   // Read by other scripts (e.g. the registration form picks its Turnstile key from it).
   window.KHCC_TEST_SITE = isTestSite;

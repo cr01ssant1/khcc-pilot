@@ -16,8 +16,8 @@ To preview locally, open `index.html` in a browser.
 
 | Branch | Site | Address |
 |---|---|---|
-| `Live` | Public site | https://khcc-pilot.toggle-envies-3b.workers.dev |
-| `dev` | Work in progress | https://dev-khcc-pilot.toggle-envies-3b.workers.dev |
+| `Live` | Public site | https://keymerandhassockscc.co.uk (from go-live; until then https://khcc-pilot.toggle-envies-3b.workers.dev) |
+| `dev` | Work in progress | https://dev.keymerandhassockscc.co.uk (redirects to https://dev-khcc-pilot.toggle-envies-3b.workers.dev) |
 
 The registration form is at `/junior-registration` on either site.
 
@@ -35,6 +35,15 @@ The site is hosted on Cloudflare as a Worker called `khcc-pilot`, connected to t
 - Other branches (e.g. `dev`) get a preview site at `<branch>-khcc-pilot.toggle-envies-3b.workers.dev`.
 
 Settings are in `wrangler.jsonc`. Files that must not be published (docs, IDE settings, config) are listed in `.assetsignore` – add any new non-website files there.
+
+## Domains
+
+Both are registered with Cloudflare Registrar, in the same Cloudflare account as the Worker.
+
+- **`keymerandhassockscc.co.uk`** – the club's domain. Auto-renews each year.
+  - The public site attaches to it when `Live` is deployed (`routes` in `wrangler.jsonc`).
+  - `dev.keymerandhassockscc.co.uk` is a link for sending to people previewing the dev site. It is not a separate site: a DNS record (`AAAA dev → 100::`, proxied) and a Redirect Rule called "Dev preview" (Dynamic, 302, `concat("https://dev-khcc-pilot.toggle-envies-3b.workers.dev", http.request.uri.path)`, query string kept) send visitors to the dev preview, so the address bar then shows the workers.dev address.
+- **`keymerandhassocks.cc`** – bought by mistake in December 2026 and not used. Auto-renew is off, so it expires in December 2027. It has "sends no email" records (`v=spf1 -all` and a `p=reject` DMARC record) so it can't be used to fake club emails. Nothing else needs doing.
 
 If a change doesn't appear, check the build in the Cloudflare dashboard: Workers & Pages → `khcc-pilot` → pick the branch in the dropdown at the top → Deployments → click **Build** on the latest row to see its log.
 
