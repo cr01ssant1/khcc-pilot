@@ -61,7 +61,7 @@ These use the club's domain, `keymerandhassockscc.co.uk`. Both are sent from `ju
 
 ### Teams and officials
 - **Team list:** every junior age group plus Girls: All Stars, Dynamos, U9, U10, U11, U12, U13, U14, U15, U16, Girls (loaded by migration `0002_teams.sql`). Admins add, rename, retire and bring back teams on the Teams screen. A retired team stays on the records that have it but can't be chosen any more.
-- **Main team plus "also plays for":** each child has one **main team** (their own age group), set by an official on approval or by editing, and moved up by hand each year. A child can also be linked to **other teams**, e.g. playing up an age group when a team is short, or a girl in U13 who also plays for Girls. Fees, the Treasurer's list and downloads use the main team.
+- **Main team plus "also plays for":** each child has one **main team** (their own age group), chosen when the form is approved and changed afterwards in the **Teams** box on the child's record (not on the Edit details form), and moved up by hand each year. A child can also be linked to **other teams**, e.g. playing up an age group when a team is short, or a girl in U13 who also plays for Girls. Fees, the Treasurer's list and downloads use the main team.
 - **Coaches can be linked to several teams**, and see every child whose main team *or* extra team is one of theirs.
 - **No age-group suggestion for now.** Suggesting a team from the date of birth was left out, because playing up makes it less useful. *Open:* add it later if the club wants it (the ECB's rule is the child's age on 31 August before the season).
 - **At least two admins** from the start, so nobody is locked out. The Officials screen won't remove or downgrade the last admin, and warns while there is only one.
@@ -86,6 +86,8 @@ See *Spam protection* below. The rate limit is **10 forms a minute per connectio
 | Treasurer | Child's name, team, parent's name, email and mobile, fee status. No medical, consents, emergency contacts or address. | Fee status |
 
 Every view, change, merge and export is written to the audit log.
+
+**Activity (the audit log), admins only:** an **Activity** page lists everything officials have done, newest first, in UK time: who, what, which child and the details (never the child's data itself). It can be filtered by official, by kind of action and by child. Views are hidden unless "Include views" is ticked. Each child's record also shows its last 10 changes and how many times it has been viewed, with a link to the full list. Nothing on these pages can change or delete a log entry.
 
 **Downloads** (CSV spreadsheet files, each one logged as an export):
 - Admins and the Welfare Officer: all players, **without** medical details.

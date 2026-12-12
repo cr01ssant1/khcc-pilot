@@ -87,3 +87,5 @@ body.admin { background: var(--green-50); color: var(--ink); font-family: "Inter
 .fees input[type="text"] { width: 11rem; }
 .fees td { vertical-align: middle; }
 .downloads li { margin: .35rem 0; }
+.admin-action-wide { grid-column: 1 / -1; }
+.nowrap { white-space: nowrap; }

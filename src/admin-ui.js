@@ -114,7 +114,7 @@ const SECURITY_HEADERS = {
 
 // Links at the top of every page, depending on the official's role.
 const NAV = {
-  admin: [["/admin", "Registrations"], ["/admin/fees", "Fees"], ["/admin/teams", "Teams"], ["/admin/staff", "Officials"], ["/admin/downloads", "Downloads"]],
+  admin: [["/admin", "Registrations"], ["/admin/fees", "Fees"], ["/admin/teams", "Teams"], ["/admin/staff", "Officials"], ["/admin/downloads", "Downloads"], ["/admin/activity", "Activity"]],
   welfare: [["/admin", "Registrations"], ["/admin/downloads", "Downloads"]],
   treasurer: [["/admin", "Fees"], ["/admin/downloads", "Downloads"]],
   coach: [["/admin", "My teams"]],

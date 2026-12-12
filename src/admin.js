@@ -25,6 +25,7 @@ import { teamsPage, teamsAction, staffPage, staffAction } from "./admin-staff.js
 import { coachHome, coachRecord } from "./admin-coach.js";
 import { feesPage, saveFee, newSeasonPage, startSeason } from "./admin-fees.js";
 import { downloadsPage, download } from "./admin-downloads.js";
+import { activityPage, playerActivity } from "./admin-activity.js";
 
 const FULL_VIEW_ROLES = ["admin", "welfare"];
 const CONFIRM_HOW = ["phone", "email", "in person"];
@@ -33,7 +34,7 @@ const MAX_POST_BYTES = 100000;
 const RECORD_PATH = /^\/admin\/players\/(\d{1,9})(?:\/([a-z-]+))?$/;
 const GET_PAGES = { "": playerRecord, edit: editPage, compare: comparePage, delete: deletePage };
 const POST_ACTIONS = { edit: saveEdit, approve, merge, separate, delete: deleteForm, confirm,
-  left: markLeft, rejoin, "leaving-date": setLeavingDate, teams: saveExtraTeams };
+  left: markLeft, rejoin, "leaving-date": setLeavingDate, teams: saveTeams };
 
 // Other pages: path -> { roles allowed, GET page, POST action }.
 const PAGES = {
@@ -42,6 +43,7 @@ const PAGES = {
   "/admin/teams": { roles: ["admin"], get: teamsPage, post: teamsAction },
   "/admin/staff": { roles: ["admin"], get: staffPage, post: staffAction },
   "/admin/downloads": { roles: ["admin", "welfare", "treasurer"], get: downloadsPage },
+  "/admin/activity": { roles: ["admin"], get: activityPage },
 };
 const DOWNLOAD_PATH = /^\/admin\/downloads\/([a-z-]+)\.csv$/;
 
@@ -217,6 +219,7 @@ async function playerRecord(env, official, id, url) {
     extraTeamsMap(env.DB, [id]).then((map) => map.get(id) || []),
   ]);
   await audit(env, official, "view", id, "player record");
+  const activity = official.role === "admin" ? await playerActivity(env.DB, id) : "";
 
   const today = todayISO();
   const age = ageOn(p.child_dob, today);
@@ -336,7 +339,9 @@ async function playerRecord(env, official, id, url) {
       ${fees.results.length ? `<div class="table-wrap"><table>
         <thead><tr><th>Season</th><th>Status</th><th>Paid on</th><th>Note</th></tr></thead>
         <tbody>${feeRows}</tbody></table></div>` : '<p class="muted">No fee records.</p>'}
-    </section>`);
+    </section>
+
+    ${activity}`);
 }
 
 // The buttons for what can be done with a record next, depending on its status.
@@ -381,12 +386,14 @@ function actionsCard(p, teams, extras, today) {
     parts.push(`<div class="admin-action"><h3>Left the club</h3>
       ${post("rejoin", `<button class="btn btn-sm btn-outline-green">Mark as active again</button>`)}</div>`);
   }
+  // New forms get their main team when they're approved, so only the extra teams are here.
   const extraOptions = [...new Set([...teams, ...extras])].filter((t) => t !== p.team);
-  parts.push(`<div class="admin-action">
-    <h3>Also plays for</h3>
-    ${post("teams", `${checks("team", "Other teams, e.g. playing up an age group", extraOptions, extras)}
+  parts.push(`<div class="admin-action admin-action-wide">
+    <h3>Teams</h3>
+    ${post("teams", `${p.status === "new" ? "" : select("main_team", "Main team (their age group)", teamOptions, p.team, { blank: "Not set" })}
+      ${checks("team", "Also plays for, e.g. playing up an age group", extraOptions, extras)}
       <button class="btn btn-sm btn-outline-green">Save teams</button>`)}
-    <p class="small muted">Coaches of these teams can see this child's record too. The main team is set with Approve or Edit details.</p>
+    <p class="small muted">Coaches of all these teams can see this child's record.${p.status === "new" ? " The main team is chosen when the form is approved." : ""}</p>
     </div>`);
   parts.push(`<div class="admin-action">
     <h3>Leaving date</h3>
@@ -620,26 +627,42 @@ async function setLeavingDate(env, official, id, form) {
   return redirect(recordPath(id), "leaving");
 }
 
-// ---- extra teams ("also plays for") --------------------------------------------------------
+// ---- teams: main team and "also plays for" ---------------------------------------------------
 
 // If the main team is also ticked as an extra team, the extra one goes.
 const dropMainFromExtras = (db, id) => db.prepare(
   "DELETE FROM player_extra_teams WHERE player_id = ?1 AND team = (SELECT team FROM players WHERE id = ?1)").bind(id);
 
-async function saveExtraTeams(env, official, id, form) {
-  const p = await env.DB.prepare("SELECT team FROM players WHERE id = ?").bind(id).first();
+// The Teams box on a record: main team (not for new forms, which get it on approval)
+// and the other teams the child also plays for.
+async function saveTeams(env, official, id, form) {
+  const p = await env.DB.prepare("SELECT team, status FROM players WHERE id = ?").bind(id).first();
   if (!p) return notFound(official, `No record #${id}`);
   const current = (await extraTeamsMap(env.DB, [id])).get(id) || [];
-  const allowed = new Set([...(await activeTeams(env.DB)), ...current]);
-  const chosen = [...new Set(form.getAll("team").map(String))].filter((t) => t !== p.team);
+  const active = await activeTeams(env.DB);
+
+  let main = p.team || null;
+  if (p.status !== "new" && form.has("main_team")) {
+    main = String(form.get("main_team") || "") || null;
+    if (!(await teamAllowed(env.DB, main, p.team))) return badRequest(official, recordPath(id), "Please choose a main team from the list.");
+  }
+  const allowed = new Set([...active, ...current]);
+  const chosen = [...new Set(form.getAll("team").map(String))].filter((t) => t !== main);
   if (chosen.some((t) => !allowed.has(t))) return badRequest(official, recordPath(id), "Please choose teams from the list.");
-  if (chosen.length === current.length && chosen.every((t) => current.includes(t))) return redirect(recordPath(id), "nochange");
+
+  const changes = [];
+  if (main !== (p.team || null)) changes.push(`main team ${p.team || "not set"} → ${main || "not set"}`);
+  if (chosen.length !== current.length || chosen.some((t) => !current.includes(t))) {
+    changes.push(`also plays for: ${chosen.join(", ") || "no other teams"}`);
+  }
+  if (!changes.length) return redirect(recordPath(id), "nochange");
 
   const db = env.DB;
   await db.batch([
+    db.prepare("UPDATE players SET team = ? WHERE id = ?").bind(main, id),
     db.prepare("DELETE FROM player_extra_teams WHERE player_id = ?").bind(id),
     ...chosen.map((t) => db.prepare("INSERT INTO player_extra_teams (player_id, team) VALUES (?, ?)").bind(id, t)),
-    auditStatement(env, official, "update", id, `also plays for: ${chosen.join(", ") || "no other teams"}`),
+    auditStatement(env, official, "update", id, changes.join("; ")),
   ]);
   return redirect(recordPath(id), "teams");
 }
@@ -650,8 +673,7 @@ async function editPage(env, official, id) {
   const rec = await loadRecord(env.DB, id);
   if (!rec) return notFound(official, `No record #${id}`);
   await audit(env, official, "view", id, "edit form");
-  const f = { ...formValues(recordValues(rec)), team: rec.p.team || "" };
-  return editForm(200, official, rec.p, f, await activeTeams(env.DB), [], rec.p.updated_at);
+  return editForm(200, official, rec.p, formValues(recordValues(rec)), [], rec.p.updated_at);
 }
 
 async function saveEdit(env, official, id, form) {
@@ -662,29 +684,23 @@ async function saveEdit(env, official, id, form) {
     const all = form.getAll(k).map(String);
     d[k] = all.length > 1 ? all : all[0];
   }
-  const teams = await activeTeams(env.DB);
   const settings = await loadSettings(env.DB);
   const { errors, value: v } = checkAnswers(d, todayISO(), settings.age_out_day, { official: true });
-  const team = typeof d.team === "string" ? d.team : "";
-  if (!(await teamAllowed(env.DB, team, rec.p.team))) errors.push("Please choose a team from the list.");
-  const again = (status, errs) => editForm(status, official, rec.p, d, teams, errs, d.updated_at);
+  const again = (status, errs) => editForm(status, official, rec.p, d, errs, d.updated_at);
   if (errors.length) return again(400, errors);
 
   const old = recordValues(rec);
   const changed = changedLabels(old, v);
-  if ((team || null) !== (rec.p.team || null)) changed.push("Team");
   if (!changed.length) return redirect(recordPath(id), "nochange");
 
   const db = env.DB;
   const extra = {
-    team: team || null,
     leaves_on: rec.p.leaves_on_override ? rec.p.leaves_on : leavesOn(v.child_dob, settings.age_out_day),
   };
   try {
     await db.batch([
       unchangedSince(db, id, d.updated_at),
       ...writeStatements(db, id, v, old, { extra, source: "admin", changedBy: official.email }),
-      dropMainFromExtras(db, id),
       auditStatement(env, official, "update", id, `edited: ${changed.join(", ")}`),
     ]);
   } catch (err) {
@@ -697,11 +713,10 @@ async function saveEdit(env, official, id, form) {
   return redirect(recordPath(id), "saved");
 }
 
-function editForm(status, official, p, f, teams, errors, updatedAt) {
+function editForm(status, official, p, f, errors, updatedAt) {
   const v = (k) => (Array.isArray(f[k]) ? f[k][0] : f[k]) ?? "";
   const arr = (k) => [].concat(f[k] ?? []);
   const grid = (...items) => `<div class="af-grid">${items.join("")}</div>`;
-  const teamOptions = [...new Set([...(p.team ? [p.team] : []), ...teams])];
   const consentLabels = Object.fromEntries(CONSENTS);
 
   return page(status, `Edit – ${p.child_name}`, official, `
@@ -713,7 +728,7 @@ function editForm(status, official, p, f, teams, errors, updatedAt) {
     <form method="post" action="${recordPath(p.id)}/edit" class="admin-form">
       <input type="hidden" name="updated_at" value="${h(updatedAt)}">
 
-      ${section("Club", grid(select("team", "Team", teamOptions, v("team"), { blank: "Not set" })))}
+      <p class="small muted">Teams are changed in the Teams box on the record.</p>
 
       ${section("Child", grid(
         field("child_name", "Full name", v("child_name"), { required: true }),
