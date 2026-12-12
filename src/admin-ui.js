@@ -38,6 +38,17 @@ const DONE_MESSAGES = {
   deleted: "The form was deleted.",
   reviewed: "That form has already been reviewed by someone else, so nothing was changed.",
   stale: "Someone else changed one of these records while you were looking, so nothing was saved. Please check again.",
+  teams: "Teams saved.",
+  feesaved: "Fee saved.",
+  season: "The new season has started: every current player has an unpaid fee entry for it.",
+  seasonstarted: "That season had already been started, so nothing was changed.",
+  teamadded: "Team added.",
+  teamrenamed: "Team renamed. Players and coaches linked to it have moved with it.",
+  teamretired: "Team retired. Players keep it, but it can't be chosen any more.",
+  teamrestored: "Team brought back.",
+  staffadded: "Official added. Now add their email to the Cloudflare Access login list for this site too, or they won't be able to sign in.",
+  staffsaved: "Official's details saved.",
+  staffremoved: "Official removed: they can no longer see anything here. Also take their email off the Cloudflare Access login list, to free their seat.",
 };
 export function doneMessage(url) {
   const msg = DONE_MESSAGES[url.searchParams.get("done")];
@@ -101,7 +112,18 @@ const SECURITY_HEADERS = {
     "font-src https://fonts.gstatic.com; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
 };
 
+// Links at the top of every page, depending on the official's role.
+const NAV = {
+  admin: [["/admin", "Registrations"], ["/admin/fees", "Fees"], ["/admin/teams", "Teams"], ["/admin/staff", "Officials"], ["/admin/downloads", "Downloads"]],
+  welfare: [["/admin", "Registrations"], ["/admin/downloads", "Downloads"]],
+  treasurer: [["/admin", "Fees"], ["/admin/downloads", "Downloads"]],
+  coach: [["/admin", "My teams"]],
+};
+
 export function page(status, title, official, body) {
+  const links = NAV[official?.role] || [];
+  const nav = links.length > 1
+    ? `<nav class="admin-nav">${links.map(([href, text]) => `<a href="${href}">${h(text)}</a>`).join("")}</nav>` : "";
   const who = official ? `
       <span class="admin-who">Signed in as <strong>${h(official.name || official.email)}</strong>
         ${official.role ? `(${h(ROLE_NAMES[official.role] || official.role)})` : ""} ·
@@ -122,6 +144,7 @@ export function page(status, title, official, body) {
 <body class="admin">
   <header class="admin-bar">
     <a class="admin-brand" href="/admin"><img src="/images/logo_128.png" alt="" width="32" height="32"> KHCC officials</a>
+    ${nav}
     ${who}
   </header>
   <main class="admin-main">
@@ -133,12 +156,40 @@ ${body}
 }
 
 // After a change: send the browser on to a page (so reloading doesn't repeat the change).
+// `path` may already have a query (?season=2027) and an anchor (#fee-12).
 export function redirect(path, done) {
-  return new Response(null, {
-    status: 303,
-    headers: { Location: done ? `${path}?done=${encodeURIComponent(done)}` : path, "Cache-Control": "no-store" },
-  });
+  let location = path;
+  if (done) {
+    const [base, anchor] = path.split("#");
+    location = `${base}${base.includes("?") ? "&" : "?"}done=${encodeURIComponent(done)}${anchor ? `#${anchor}` : ""}`;
+  }
+  return new Response(null, { status: 303, headers: { Location: location, "Cache-Control": "no-store" } });
 }
+
+// Common replies.
+export const notFound = (official, what = "Page not found") =>
+  page(404, "Not found", official, `<h1>${h(what)}</h1><p><a href="/admin">Back to the start</a></p>`);
+export const notAllowed = (official) =>
+  page(405, "Not allowed", official, `<h1>That isn't allowed here</h1><p><a href="/admin">Back to the start</a></p>`);
+export const noAccess = (official) =>
+  page(403, "No access", official, `<h1>Not available to you</h1>
+    <p>This page isn't part of the ${h(ROLE_NAMES[official.role] || official.role)}'s view. <a href="/admin">Back to the start</a></p>`);
+export const badRequest = (official, back, message) => page(400, "Not saved", official, `
+  <p class="crumbs"><a href="${h(back)}">← Back</a></p>
+  <h1>Not saved</h1><p class="notice notice-error">${h(message)}</p>`);
+export const errorNotice = (errors) => errors.length
+  ? `<div class="notice notice-error" role="alert"><strong>Not saved:</strong>
+      <ul>${errors.map((e) => `<li>${h(e)}</li>`).join("")}</ul></div>` : "";
+
+// "U11 (also U13, Girls)"
+export function teamLabel(main, extras = []) {
+  const also = extras.length ? ` <span class="muted">(also ${extras.map(h).join(", ")})</span>` : "";
+  return `${main ? h(main) : '<span class="muted">Not set</span>'}${also}`;
+}
+
+// A tag for coaches when photos of the child aren't allowed.
+export const photoTag = (p) => (p.c_photo_parent === "no" || p.c_photo_child === "no")
+  ? '<span class="tag tag-warn">No photos</span>' : "";
 
 export function section(title, content, extraClass = "") {
   return `<section class="admin-card ${extraClass}"><h2>${h(title)}</h2>${content}</section>`;

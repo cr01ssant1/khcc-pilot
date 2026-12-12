@@ -52,10 +52,26 @@ If a change doesn't appear, check the build in the Cloudflare dashboard: Workers
 Needs Node.js. Once, after cloning: `npm install`.
 
 - `npm run db:migrate:local` – create or update the tables in a local test database (kept in `.wrangler/`, never uploaded)
-- `npm run dev` – run the site and the form's server code at http://127.0.0.1:8787 (uses the local database)
+- `npm run dev` – run the site and the form's server code at http://127.0.0.1:8787 (uses the local database). It runs `wrangler dev --infer-origin-from-routes=false`: without that flag, local requests look as if they're for the club's domain, so the local `/admin` sign-in and its changes are refused.
 - `npm run db:migrate:dev` – apply new migrations to the dev site's database on Cloudflare
 
-The officials' area is at `/admin` (http://127.0.0.1:8787/admin locally). On Cloudflare it's behind a Cloudflare Access login (email code); locally there's no login, so put `DEV_ADMIN_EMAIL=<your email>` in `.dev.vars` to act as that official. Officials must also be in the database's `staff` table. Admins and the Welfare Officer can review, edit and merge records; the server code for this is in `src/admin.js`, `src/admin-ui.js` and `src/records.js`.
+The officials' area is at `/admin` (http://127.0.0.1:8787/admin locally). On Cloudflare it's behind a Cloudflare Access login (email code); locally there's no login, so put `DEV_ADMIN_EMAIL=<your email>` in `.dev.vars` to act as that official. Officials must also be in the database's `staff` table. To try another role locally, add a test official to the local database and run `npx wrangler dev --infer-origin-from-routes=false --var DEV_ADMIN_EMAIL:<their email>`.
+
+What each role sees (details in the plan, *Who sees what*):
+- **Admin:** registrations, Fees, Teams, Officials, Downloads.
+- **Welfare Officer:** registrations (including medical), Downloads.
+- **Treasurer:** Fees and the fees download.
+- **Coach:** My teams, read only.
+
+Server code for `/admin`:
+- `src/admin.js` – routing, roles, and the player record pages (review, merge, edit, extra teams)
+- `src/admin-staff.js` – Teams and Officials screens
+- `src/admin-coach.js` – the coach's view
+- `src/admin-fees.js` – Fees and "start new season"
+- `src/admin-downloads.js` – CSV downloads
+- `src/admin-ui.js`, `src/admin-data.js`, `src/records.js` – shared page, database and record helpers
+
+Adding an official takes two steps: the Officials screen, **and** the Cloudflare Access login list for the site (Zero Trust → Access → Applications → the KHCC admin application → Policies).
 
 Server code is in `src/`, database changes in `migrations/`. The plan is in `docs/registration-database-schema.md`.
 

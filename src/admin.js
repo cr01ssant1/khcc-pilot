@@ -2,6 +2,8 @@
 //   Stage 3a: sign-in, new forms list, all players, one record (read only).
 //   Stage 3b: reviewing new forms, merging possible updates, editing, confirming,
 //             marking left, leaving-date override, flags.
+//   Stage 3c/3d: extra teams on a record (here); teams and officials (admin-staff.js),
+//             the coach's view (admin-coach.js), fees (admin-fees.js), downloads (admin-downloads.js).
 // Plan: docs/registration-database-schema.md (Reviewing new forms, Build stages, Who sees what).
 //
 // Pages are plain HTML forms (no scripts). Every change:
@@ -13,11 +15,16 @@
 import { getOfficial } from "./auth.js";
 import { checkAnswers, leavesOn, loadSettings, isRealDate, PARENT_CONSENTS,
   SCHOOL_YEARS, DISABILITY_TYPES, PLAYED_WHERE } from "./registrations.js";
-import { ROLE_NAMES, STATUS_NAMES, CONSENTS, CONTACT_KINDS, doneMessage, flagsFor, flagTags,
-  page, redirect, section, dl, field, area, select, yesNo, checks,
-  h, multiline, cap, answer, tel, mail, fmtDate, todayISO, ageOn } from "./admin-ui.js";
+import { STATUS_NAMES, CONSENTS, CONTACT_KINDS, doneMessage, flagsFor, flagTags,
+  page, redirect, section, dl, field, area, select, yesNo, checks, notFound, notAllowed, noAccess, badRequest,
+  errorNotice, teamLabel, h, multiline, cap, answer, tel, mail, fmtDate, todayISO, ageOn } from "./admin-ui.js";
 import { loadRecord, recordValues, formValues, parseList, flatten, changedLabels,
   unchangedSince, isStaleError, writeStatements, NOW_MS } from "./records.js";
+import { auditStatement, audit, activeTeams, teamAllowed, extraTeamsMap } from "./admin-data.js";
+import { teamsPage, teamsAction, staffPage, staffAction } from "./admin-staff.js";
+import { coachHome, coachRecord } from "./admin-coach.js";
+import { feesPage, saveFee, newSeasonPage, startSeason } from "./admin-fees.js";
+import { downloadsPage, download } from "./admin-downloads.js";
 
 const FULL_VIEW_ROLES = ["admin", "welfare"];
 const CONFIRM_HOW = ["phone", "email", "in person"];
@@ -26,7 +33,17 @@ const MAX_POST_BYTES = 100000;
 const RECORD_PATH = /^\/admin\/players\/(\d{1,9})(?:\/([a-z-]+))?$/;
 const GET_PAGES = { "": playerRecord, edit: editPage, compare: comparePage, delete: deletePage };
 const POST_ACTIONS = { edit: saveEdit, approve, merge, separate, delete: deleteForm, confirm,
-  left: markLeft, rejoin, "leaving-date": setLeavingDate };
+  left: markLeft, rejoin, "leaving-date": setLeavingDate, teams: saveExtraTeams };
+
+// Other pages: path -> { roles allowed, GET page, POST action }.
+const PAGES = {
+  "/admin/fees": { roles: ["admin", "treasurer"], get: feesPage, post: saveFee },
+  "/admin/fees/new-season": { roles: ["admin"], get: newSeasonPage, post: startSeason },
+  "/admin/teams": { roles: ["admin"], get: teamsPage, post: teamsAction },
+  "/admin/staff": { roles: ["admin"], get: staffPage, post: staffAction },
+  "/admin/downloads": { roles: ["admin", "welfare", "treasurer"], get: downloadsPage },
+};
+const DOWNLOAD_PATH = /^\/admin\/downloads\/([a-z-]+)\.csv$/;
 
 const HAS_MEDICAL = "(m.disability = 'yes' OR trim(coalesce(m.medical, '')) <> '')";
 
@@ -49,43 +66,62 @@ export async function handleAdmin(request, env) {
       <p>You're signed in as <strong>${h(official.email)}</strong>, but that email isn't on the club's list of officials.</p>
       <p>If you should have access, ask a club admin to add you. <a href="/cdn-cgi/access/logout">Sign out</a></p>`);
   }
-  if (!FULL_VIEW_ROLES.includes(official.role)) {
-    return page(method === "POST" ? 403 : 200, "Coming soon", official, `
-      <h1>Your view is on its way</h1>
-      <p>You're signed in as a <strong>${h(ROLE_NAMES[official.role] || official.role)}</strong>.
-      The ${official.role === "coach" ? "coaches'" : "Treasurer's"} view is part of a later stage and isn't ready yet.</p>`);
-  }
+  const role = official.role;
+  const fullView = FULL_VIEW_ROLES.includes(role);
 
-  if (method === "POST" && !fromThesePages(request, url)) {
-    return page(403, "Change refused", official, `
-      <h1>Change refused</h1>
-      <p>Changes can only be made from the officials' pages. Nothing was changed.
-      Please go back to <a href="/admin">registrations</a>, reload the page and try again.</p>`);
-  }
-
-  if (url.pathname === "/admin" || url.pathname === "/admin/") {
-    if (method === "POST") return notAllowed(official);
-    return dashboard(env, official, url);
-  }
-
-  const m = url.pathname.match(RECORD_PATH);
-  const id = m ? Number(m[1]) : null;
-  const sub = m ? (m[2] || "") : null;
-
-  if (m && method === "POST") {
-    const action = Object.hasOwn(POST_ACTIONS, sub) ? POST_ACTIONS[sub] : null;
-    if (!action) return notAllowed(official);
+  let form = null;
+  if (method === "POST") {
+    if (!fromThesePages(request, url)) {
+      return page(403, "Change refused", official, `
+        <h1>Change refused</h1>
+        <p>Changes can only be made from the officials' pages. Nothing was changed.
+        Please go back to <a href="/admin">the start</a>, reload the page and try again.</p>`);
+    }
     if (Number(request.headers.get("Content-Length") || 0) > MAX_POST_BYTES) {
       return page(413, "Too long", official, "<h1>Too much to save</h1><p>Please shorten the longest answers.</p>");
     }
     // A button with no fields can arrive with no body at all; treat that as an empty form.
     const isForm = /application\/x-www-form-urlencoded|multipart\/form-data/.test(request.headers.get("Content-Type") || "");
-    let form;
     try { form = isForm ? await request.formData() : new FormData(); } catch { return page(400, "Not saved", official, "<h1>That couldn't be read</h1><p>Please reload the page and try again.</p>"); }
-    return action(env, official, id, form);
   }
-  if (m && Object.hasOwn(GET_PAGES, sub)) return GET_PAGES[sub](env, official, id, url);
 
+  const path = url.pathname.length > 6 ? url.pathname.replace(/\/$/, "") : url.pathname;
+
+  // The start page depends on the role.
+  if (path === "/admin" || path === "/admin/") {
+    if (method === "POST") return notAllowed(official);
+    if (fullView) return dashboard(env, official, url);
+    if (role === "coach") return coachHome(env, official, url);
+    return feesPage(env, official, url);   // treasurer
+  }
+
+  if (Object.hasOwn(PAGES, path)) {
+    const p = PAGES[path];
+    if (!p.roles.includes(role)) return noAccess(official);
+    const handler = method === "POST" ? p.post : p.get;
+    return handler ? handler(env, official, method === "POST" ? form : url) : notAllowed(official);
+  }
+
+  const file = path.match(DOWNLOAD_PATH);
+  if (file) return method === "POST" ? notAllowed(official) : download(env, official, file[1], url);
+
+  const m = path.match(RECORD_PATH);
+  if (!m) return notFound(official);
+  const id = Number(m[1]);
+  const sub = m[2] || "";
+
+  // Coaches: read-only record, only for children in their own teams (checked in coachRecord).
+  if (role === "coach") {
+    if (method === "POST") return noAccess(official);
+    return sub === "" ? coachRecord(env, official, id) : notFound(official);
+  }
+  if (!fullView) return noAccess(official);
+
+  if (method === "POST") {
+    const action = Object.hasOwn(POST_ACTIONS, sub) ? POST_ACTIONS[sub] : null;
+    return action ? action(env, official, id, form) : notAllowed(official);
+  }
+  if (Object.hasOwn(GET_PAGES, sub)) return GET_PAGES[sub](env, official, id, url);
   return notFound(official);
 }
 
@@ -96,27 +132,7 @@ function fromThesePages(request, url) {
   return origin === url.origin && (!site || site === "same-origin");
 }
 
-const notFound = (official, what = "Page not found") =>
-  page(404, "Not found", official, `<h1>${h(what)}</h1><p><a href="/admin">Back to registrations</a></p>`);
-const notAllowed = (official) => page(405, "Not allowed", official, `<h1>That isn't allowed here</h1><p><a href="/admin">Back to registrations</a></p>`);
 const recordPath = (id) => `/admin/players/${id}`;
-
-// ---- audit log -------------------------------------------------------------------
-
-function auditStatement(env, official, action, playerId, detail) {
-  return env.DB
-    .prepare("INSERT INTO audit_log (staff_email, action, player_id, detail) VALUES (?, ?, ?, ?)")
-    .bind(official.email, action, playerId, String(detail).slice(0, 1000));
-}
-const audit = (env, official, action, playerId, detail) => auditStatement(env, official, action, playerId, detail).run();
-
-async function activeTeams(db) {
-  const { results } = await db.prepare("SELECT name FROM teams WHERE active = 1 ORDER BY rowid").all();
-  return results.map((r) => r.name);
-}
-async function teamAllowed(db, team, current) {
-  return !team || team === current || (await activeTeams(db)).includes(team);
-}
 
 // ---- pages -------------------------------------------------------------------------
 
@@ -127,6 +143,7 @@ async function dashboard(env, official, url) {
            ${HAS_MEDICAL} AS has_medical
     FROM players p LEFT JOIN player_medical m ON m.player_id = p.id
     ORDER BY lower(p.child_name), p.id`).all();
+  const extras = await extraTeamsMap(env.DB);
   await audit(env, official, "view", null, "registrations list");
 
   const today = todayISO();
@@ -151,7 +168,7 @@ async function dashboard(env, official, url) {
       <td><a href="${recordPath(p.id)}">${h(p.child_name)}</a> ${updateOf(p)}</td>
       <td>${h(fmtDate(p.child_dob))} <span class="muted">(${ageOn(p.child_dob, today)})</span></td>
       <td>${h(p.school_year)}</td>
-      <td>${p.team ? h(p.team) : '<span class="muted">Not set</span>'}</td>
+      <td>${teamLabel(p.team, extras.get(p.id))}</td>
       <td>${h(STATUS_NAMES[p.status] || p.status)}</td>
       <td>${h(fmtDate(p.leaves_on))}</td>
       <td>${flagTags(flagsFor(p, today).filter((f) => f.text !== "Medical details to read"))}</td>
@@ -187,7 +204,7 @@ async function playerRecord(env, official, id, url) {
     FROM players p LEFT JOIN player_medical m ON m.player_id = p.id WHERE p.id = ?`).bind(id).first();
   if (!p) return notFound(official, `No record #${id}`);
 
-  const [medical, contacts, history, fees, original, updates, teams] = await Promise.all([
+  const [medical, contacts, history, fees, original, updates, teams, extras] = await Promise.all([
     env.DB.prepare("SELECT * FROM player_medical WHERE player_id = ?").bind(id).first(),
     env.DB.prepare("SELECT * FROM contacts WHERE player_id = ? ORDER BY CASE kind WHEN 'parent2' THEN 0 WHEN 'emergency' THEN 1 ELSE 2 END").bind(id).all(),
     env.DB.prepare("SELECT * FROM consent_history WHERE player_id = ? ORDER BY at, id").bind(id).all(),
@@ -197,6 +214,7 @@ async function playerRecord(env, official, id, url) {
       : null,
     env.DB.prepare("SELECT id, created_at FROM players WHERE possible_duplicate_of = ? ORDER BY id").bind(id).all(),
     activeTeams(env.DB),
+    extraTeamsMap(env.DB, [id]).then((map) => map.get(id) || []),
   ]);
   await audit(env, official, "view", id, "player record");
 
@@ -244,7 +262,7 @@ async function playerRecord(env, official, id, url) {
       ${flags.length ? `<br>${flagTags(flags)}` : ""}</p>
     ${notices.join("")}
 
-    ${actionsCard(p, teams, today)}
+    ${actionsCard(p, teams, extras, today)}
 
     <div class="admin-grid">
       ${section("Child", dl([
@@ -257,6 +275,7 @@ async function playerRecord(env, official, id, url) {
       ${section("Club", dl([
         ["Status", h(STATUS_NAMES[p.status] || p.status)],
         ["Team", p.team ? h(p.team) : '<span class="muted">Not set</span>'],
+        ["Also plays for", extras.length ? extras.map(h).join(", ") : null],
         ["Last confirmed", `${h(fmtDate(p.last_confirmed_at))} <span class="muted">(${h(p.last_confirmed_how)}${p.last_confirmed_by ? `, ${h(p.last_confirmed_by)}` : ""})</span>`],
         ["Left on", p.left_at ? h(fmtDate(p.left_at)) : null],
         ["Form version", h(p.form_version)],
@@ -305,6 +324,7 @@ async function playerRecord(env, official, id, url) {
 
     <section class="admin-card">
       <h2>Fees</h2>
+      ${official.role === "admin" ? '<p class="small"><a href="/admin/fees">Change fees on the Fees page</a></p>' : ""}
       ${fees.results.length ? `<div class="table-wrap"><table>
         <thead><tr><th>Season</th><th>Status</th><th>Paid on</th><th>Note</th></tr></thead>
         <tbody>${feeRows}</tbody></table></div>` : '<p class="muted">No fee records.</p>'}
@@ -312,7 +332,7 @@ async function playerRecord(env, official, id, url) {
 }
 
 // The buttons for what can be done with a record next, depending on its status.
-function actionsCard(p, teams, today) {
+function actionsCard(p, teams, extras, today) {
   const post = (action, inner, cls = "") => `<form method="post" action="${recordPath(p.id)}/${action}" class="admin-inline ${cls}">${inner}</form>`;
   const teamOptions = [...new Set([...(p.team ? [p.team] : []), ...teams])];
   const parts = [];
@@ -353,6 +373,13 @@ function actionsCard(p, teams, today) {
     parts.push(`<div class="admin-action"><h3>Left the club</h3>
       ${post("rejoin", `<button class="btn btn-sm btn-outline-green">Mark as active again</button>`)}</div>`);
   }
+  const extraOptions = [...new Set([...teams, ...extras])].filter((t) => t !== p.team);
+  parts.push(`<div class="admin-action">
+    <h3>Also plays for</h3>
+    ${post("teams", `${checks("team", "Other teams, e.g. playing up an age group", extraOptions, extras)}
+      <button class="btn btn-sm btn-outline-green">Save teams</button>`)}
+    <p class="small muted">Coaches of these teams can see this child's record too. The main team is set with Approve or Edit details.</p>
+    </div>`);
   parts.push(`<div class="admin-action">
     <h3>Leaving date</h3>
     ${post("leaving-date", `${field("leaves_on", "Leaves junior section", p.leaves_on, { type: "date", required: true,
@@ -479,7 +506,10 @@ async function approve(env, official, id, form) {
   const res = await env.DB.prepare(`UPDATE players SET status = 'active', team = ?, updated_at = ${NOW_MS}
     WHERE id = ? AND status = 'new' AND possible_duplicate_of IS NULL`).bind(team || null, id).run();
   if (!res.meta.changes) return redirect(recordPath(id), "reviewed");
-  await audit(env, official, "update", id, `approved${team ? `; team ${team}` : ""}`);
+  await env.DB.batch([
+    dropMainFromExtras(env.DB, id),
+    auditStatement(env, official, "update", id, `approved${team ? `; team ${team}` : ""}`),
+  ]);
   return redirect(recordPath(id), "approved");
 }
 
@@ -539,7 +569,7 @@ async function confirm(env, official, id, form) {
 async function markLeft(env, official, id, form) {
   const date = String(form.get("left_at") || "");
   const today = todayISO();
-  if (!isRealDate(date) || date > today || date < "2000-01-01") return badRequest(official, id, "Please enter the date the child left (not in the future).");
+  if (!isRealDate(date) || date > today || date < "2000-01-01") return badRequest(official, recordPath(id), "Please enter the date the child left (not in the future).");
   const res = await env.DB.prepare(`UPDATE players SET status = 'left', left_at = ?, updated_at = ${NOW_MS}
     WHERE id = ? AND status = 'active'`).bind(date, id).run();
   if (!res.meta.changes) return redirect(recordPath(id));
@@ -551,7 +581,10 @@ async function rejoin(env, official, id) {
   const res = await env.DB.prepare(`UPDATE players SET status = 'active', left_at = NULL, updated_at = ${NOW_MS}
     WHERE id = ? AND status = 'left'`).bind(id).run();
   if (!res.meta.changes) return redirect(recordPath(id));
-  await audit(env, official, "update", id, "marked as active again");
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO fees (player_id, season) VALUES (?, (SELECT value FROM settings WHERE key = 'current_season'))").bind(id),
+    auditStatement(env, official, "update", id, "marked as active again"),
+  ]);
   return redirect(recordPath(id), "rejoined");
 }
 
@@ -567,7 +600,7 @@ async function setLeavingDate(env, official, id, form) {
   } else {
     date = String(form.get("leaves_on") || "");
     if (!isRealDate(date) || date <= p.child_dob || date > `${Number(p.child_dob.slice(0, 4)) + 20}-12-31`) {
-      return badRequest(official, id, "Please enter a leaving date after the child's date of birth.");
+      return badRequest(official, recordPath(id), "Please enter a leaving date after the child's date of birth.");
     }
     override = 1;
     detail = "leaving date set by hand";
@@ -579,9 +612,29 @@ async function setLeavingDate(env, official, id, form) {
   return redirect(recordPath(id), "leaving");
 }
 
-const badRequest = (official, id, message) => page(400, "Not saved", official, `
-  <p class="crumbs"><a href="${recordPath(id)}">← Back to the record</a></p>
-  <h1>Not saved</h1><p class="notice notice-error">${h(message)}</p>`);
+// ---- extra teams ("also plays for") --------------------------------------------------------
+
+// If the main team is also ticked as an extra team, the extra one goes.
+const dropMainFromExtras = (db, id) => db.prepare(
+  "DELETE FROM player_extra_teams WHERE player_id = ?1 AND team = (SELECT team FROM players WHERE id = ?1)").bind(id);
+
+async function saveExtraTeams(env, official, id, form) {
+  const p = await env.DB.prepare("SELECT team FROM players WHERE id = ?").bind(id).first();
+  if (!p) return notFound(official, `No record #${id}`);
+  const current = (await extraTeamsMap(env.DB, [id])).get(id) || [];
+  const allowed = new Set([...(await activeTeams(env.DB)), ...current]);
+  const chosen = [...new Set(form.getAll("team").map(String))].filter((t) => t !== p.team);
+  if (chosen.some((t) => !allowed.has(t))) return badRequest(official, recordPath(id), "Please choose teams from the list.");
+  if (chosen.length === current.length && chosen.every((t) => current.includes(t))) return redirect(recordPath(id), "nochange");
+
+  const db = env.DB;
+  await db.batch([
+    db.prepare("DELETE FROM player_extra_teams WHERE player_id = ?").bind(id),
+    ...chosen.map((t) => db.prepare("INSERT INTO player_extra_teams (player_id, team) VALUES (?, ?)").bind(id, t)),
+    auditStatement(env, official, "update", id, `also plays for: ${chosen.join(", ") || "no other teams"}`),
+  ]);
+  return redirect(recordPath(id), "teams");
+}
 
 // ---- editing ------------------------------------------------------------------------------
 
@@ -623,6 +676,7 @@ async function saveEdit(env, official, id, form) {
     await db.batch([
       unchangedSince(db, id, d.updated_at),
       ...writeStatements(db, id, v, old, { extra, source: "admin", changedBy: official.email }),
+      dropMainFromExtras(db, id),
       auditStatement(env, official, "update", id, `edited: ${changed.join(", ")}`),
     ]);
   } catch (err) {
@@ -646,8 +700,7 @@ function editForm(status, official, p, f, teams, errors, updatedAt) {
     <p class="crumbs"><a href="${recordPath(p.id)}">← Back to the record</a></p>
     <h1>Edit: ${h(p.child_name)}</h1>
     <p class="admin-summary">Record #${p.id}. Every change is written to the audit log; consent changes are also added to the consent history.</p>
-    ${errors.length ? `<div class="notice notice-error" role="alert"><strong>Not saved:</strong>
-      <ul>${errors.map((e) => `<li>${h(e)}</li>`).join("")}</ul></div>` : ""}
+    ${errorNotice(errors)}
 
     <form method="post" action="${recordPath(p.id)}/edit" class="admin-form">
       <input type="hidden" name="updated_at" value="${h(updatedAt)}">

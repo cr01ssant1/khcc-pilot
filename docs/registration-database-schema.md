@@ -60,10 +60,12 @@ These use the club's domain, `keymerandhassockscc.co.uk`. Both are sent from `ju
 - Admins and the Treasurer can change fee status.
 
 ### Teams and officials
-- An official sets each child's team by hand and moves children up each year. The team list comes from the club.
-- The admin screen will **suggest** an age group from the date of birth once the club confirms its age-group cut-off date. Until then, there's no suggestion.
-- **Coaches can be linked to several teams.**
-- **At least two admins** from the start, so nobody is locked out.
+- **Team list:** every junior age group plus Girls: All Stars, Dynamos, U9, U10, U11, U12, U13, U14, U15, U16, Girls (loaded by migration `0002_teams.sql`). Admins add, rename, retire and bring back teams on the Teams screen. A retired team stays on the records that have it but can't be chosen any more.
+- **Main team plus "also plays for":** each child has one **main team** (their own age group), set by an official on approval or by editing, and moved up by hand each year. A child can also be linked to **other teams**, e.g. playing up an age group when a team is short, or a girl in U13 who also plays for Girls. Fees, the Treasurer's list and downloads use the main team.
+- **Coaches can be linked to several teams**, and see every child whose main team *or* extra team is one of theirs.
+- **No age-group suggestion for now.** Suggesting a team from the date of birth was left out, because playing up makes it less useful. *Open:* add it later if the club wants it (the ECB's rule is the child's age on 31 August before the season).
+- **At least two admins** from the start, so nobody is locked out. The Officials screen won't remove or downgrade the last admin, and warns while there is only one.
+- **Adding an official takes two steps:** add them on the Officials screen (name, email, role, teams for coaches) **and** add the same email to the Cloudflare Access login list in the Cloudflare dashboard. Removing someone also takes both. The Worker is deliberately not given a Cloudflare key that could change Access itself.
 
 ### Spam protection
 See *Spam protection* below. The rate limit is **10 forms a minute per connection**, generous enough for a club sign-up evening where many families share the clubhouse Wi-Fi. (We agreed "about 20 per 10 minutes", but Cloudflare's limiter only counts per 10 or 60 seconds.)
@@ -80,12 +82,20 @@ See *Spam protection* below. The rate limit is **10 forms a minute per connectio
 |---|---|---|
 | Admin | Everything | Everything, including staff, teams, leaving-date overrides, merges |
 | Welfare Officer | Everything, including medical | Records, medical, confirmations, merges |
-| Coach | Their own teams' players: names, contacts, emergency contacts, consents, and match-day medical notes. Not the full medical section. | Nothing (read only) |
+| Coach | Active players in their own teams (main or extra team): names, phone numbers and emails of parents and emergency contacts, consents, and the **full disability and medical section** (for emergencies). Not home addresses, fees, signatures, consent history, new forms or children who have left. | Nothing (read only) |
 | Treasurer | Child's name, team, parent's name, email and mobile, fee status. No medical, consents, emergency contacts or address. | Fee status |
 
 Every view, change, merge and export is written to the audit log.
 
-**Open point – coaches' medical notes:** the form has a single free-text medical box, so there's no separate "match-day notes" field for coaches yet. Options: the Welfare Officer writes a short coach-safe summary per child (e.g. "carries an inhaler"), or coaches see the whole medical box for their own teams. To decide before stage 3.
+**Downloads** (CSV spreadsheet files, each one logged as an export):
+- Admins and the Welfare Officer: all players, **without** medical details.
+- The Welfare Officer only: all players **with** disability and medical details.
+- Admins and the Treasurer: one season's fees, with the Treasurer's columns only.
+- Coaches: none.
+
+Values that a spreadsheet would run as a formula (starting with `=`, `+`, `-` or `@`, other than plain phone numbers) are turned into plain text.
+
+**Coaches' medical details – decided (December 2026):** coaches see the whole medical box for children in their own teams, so they have it in an emergency. **Open question:** should the Welfare Officer write a short coach-safe note per child instead (e.g. "carries an inhaler"), so coaches see only what they need? That would need one new field and a change to the coach's record page. Revisit if the committee or the Welfare Officer prefers it.
 
 ## Overview of tables
 
@@ -96,7 +106,8 @@ Every view, change, merge and export is written to the audit log.
 | `contacts` | extra person | second parent, emergency contact(s) |
 | `consent_history` | consent change | old and new answer, when, who |
 | `fees` | child per season | paid / unpaid / waived, date paid, note |
-| `teams` | team | the club's team list |
+| `teams` | team | the club's team list, in order |
+| `player_extra_teams` | child–extra team link | other teams a child also plays for (e.g. playing up) |
 | `staff` | official | email, name, role |
 | `staff_teams` | coach–team link | which teams a coach can see |
 | `settings` | setting | current season, age-out day |
@@ -123,7 +134,16 @@ INSERT INTO settings (key, value) VALUES
 -- The club's team list
 CREATE TABLE teams (
   name    TEXT PRIMARY KEY,                       -- e.g. 'All Stars', 'U9', 'U11', 'Girls'
-  active  INTEGER NOT NULL DEFAULT 1
+  active  INTEGER NOT NULL DEFAULT 1,
+  sort    INTEGER NOT NULL DEFAULT 0              -- listing order, youngest first (added in 0002)
+);
+
+-- Other teams a child also plays for, e.g. playing up (added in 0002).
+-- players.team stays the child's main team.
+CREATE TABLE player_extra_teams (
+  player_id  INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  team       TEXT NOT NULL REFERENCES teams(name),
+  PRIMARY KEY (player_id, team)
 );
 
 -- One permanent row per child
@@ -328,7 +348,7 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 2. **Stage 3 – officials' area.** Built in three parts:
    - **3a (built):** Access login (email code) on `/admin`, the server re-checks the Access token and the `staff` table, new forms list, all players, full record view for admins and the Welfare Officer, every view in the audit log. Read only. Coaches and the Treasurer see "coming soon".
    - **3b (built):** reviewing new forms (approve with team / reject and delete), comparing and merging possible updates (or keeping them separate), editing every answer (same checks as the parent's form), "parent confirmed details" (phone / email / in person), marking left and undoing it, leaving-date override, flags (aged out, not confirmed in 12 months, 12+ without own photo consent, school year not matching date of birth, medical details to read). Changes are accepted only from the admin pages (Origin check), are refused if someone else saved the record in the meantime, and are written to the audit log in the same transaction. The team list in the dev database is a placeholder (All Stars, U9, U11, U13, U15, Girls); the real list comes with 3c.
-   - **3c:** teams, staff, coach and Treasurer views, fees, downloads.
+   - **3c and 3d (built together):** Teams screen (add, rename, retire, bring back); Officials screen (add, change role, link coaches to teams, remove; never fewer than one admin; seat count out of 50 with a warning from 40; reminder to update the Access login list); "also plays for" extra teams on each record; coach's view (their teams' active players, full record including medical, read only); Fees for admins and the Treasurer (unpaid / paid / waived, date paid, note; by season, filter by status); "Start new season" for admins; logged CSV downloads. The Treasurer's start page is Fees; the coach's is My teams.
 
    Overall scope: Cloudflare Access login, role checks from the `staff` table, audit log, and admin screens:
    - new forms list, with a count of unreviewed forms
@@ -341,8 +361,8 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 
    **Keeping under Cloudflare Access's free user limit (50 seats):**
    - The Access login rule allows only named email addresses (the officials), not "anyone", so only they can ever use a seat.
-   - The staff screen shows how many officials have access, out of 50, with a warning from 40.
-   - Once the club's domain is set up: a weekly check (Cron Trigger) emails the admins if the count reaches 40.
+   - The Officials screen shows how many officials there are, out of 50, with a warning from 40 (built).
+   - Once club email is set up: a weekly check (Cron Trigger) emails the admins if the count reaches 40 (not built yet).
    - In Zero Trust settings, seat expiration is turned on (e.g. 3 months), so people who stop logging in free their seat.
 3. **Later stages:** parents editing their own record by emailed link; moving to a club-owned Cloudflare account; longer backups.
 
@@ -371,19 +391,19 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
   - [x] Any second domain the club owns has "sends no email" records (`v=spf1 -all`, `p=reject` DMARC), so it can't be used to fake club emails. Done for `keymerandhassocks.cc` (unused, expires December 2027).
 - [ ] Live Access application for `/admin` created (One-time PIN login, policy listing officials' emails only), with **session duration 2 hours** (the default is 24 hours), and its AUD tag set as `ACCESS_AUD` in `wrangler.jsonc`. The dev application already has a 2-hour session.
 - [ ] At least two admins added to `staff`
-- [ ] Team list loaded into `teams`
+- [ ] Team list loaded into `teams` (migration `0002_teams.sql` does this when it's applied to the live database)
 
 ## Still needed from the club
 
 - [ ] The team list (e.g. All Stars, U9, U11, U13, U15, Girls)
-- [ ] The age-group cut-off date, for the suggested age group
+- [ ] (Only if a suggested age group is wanted later) the age-group cut-off date
 - [ ] Retention periods (committee)
 - [ ] The privacy notice
 - [x] The domain: `keymerandhassockscc.co.uk` (bought)
 - [ ] Which officials' inboxes `juniors@` and `welfare@` forward to
 - [ ] Whether the club wants proper mailboxes on the domain or Cloudflare's free forwarding. The club is a CASC, not a registered charity, so Google's and Microsoft's free nonprofit offers don't apply. Options: Cloudflare forwarding (free; officials reply from personal addresses), Zoho Mail's free plan (real mailboxes, small number of users), or one paid Microsoft 365 / Google Workspace mailbox with `welfare@` etc. as extra addresses. Decide before the email DNS records are set up, because forwarding and mailboxes need different records.
 - [ ] Who the first two admins are
-- [ ] What medical information coaches see (see *Who sees what*)
+- [x] What medical information coaches see: the full medical section for their own teams (see *Who sees what*, including the open question about a coach-safe note)
 
 ## Known risks
 

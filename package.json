@@ -3,7 +3,7 @@
   "private": true,
   "description": "Keymer & Hassocks Cricket Club website (Cloudflare Worker + static pages)",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --infer-origin-from-routes=false",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:dev": "wrangler d1 migrations apply DB --remote --config migrations/dev-db.jsonc"
   },
