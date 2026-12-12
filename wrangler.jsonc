@@ -69,7 +69,7 @@
     "vars": {
       "CLUB_EMAIL": "juniors@keymerandhassockscc.co.uk",
       "FROM_EMAIL": "juniors@keymerandhassockscc.co.uk",
-      // Cloudflare Access application "KHCC admin (dev)", which guards /admin on the dev site.
+      // Cloudflare Access application "dev-khcc-pilot" (policy "Officials"), which guards /admin on the dev site.
       // Identifiers, not secrets.
       "ACCESS_TEAM_DOMAIN": "https://khcc.cloudflareaccess.com",
       "ACCESS_AUD": "caddbe34bb45f903e8c0202e78e39a405f295acf720e6122a08490e09c7a7395",

@@ -163,8 +163,8 @@ export async function staffPage(env, official, url, errors = [], status = 200, e
     <section class="admin-card">
       <h2>Add an official</h2>
       <p class="small">Signing in needs <strong>two steps</strong>: add them here, <strong>and</strong> add the same email to the
-        Cloudflare Access login list for this site (Cloudflare dashboard → Zero Trust → Access → Applications → the KHCC admin
-        application → Policies). Removing someone also needs both.</p>
+        Cloudflare Access login list for this site (Cloudflare dashboard → Zero Trust → Access controls → Applications →
+        click "Officials" in the Policies column → Edit → add the email under Include → Save). Removing someone also needs both.</p>
       <form method="post" action="/admin/staff">
         <input type="hidden" name="action" value="add">
         <div class="af-grid">

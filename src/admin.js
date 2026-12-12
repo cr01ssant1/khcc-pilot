@@ -15,7 +15,7 @@
 import { getOfficial } from "./auth.js";
 import { checkAnswers, leavesOn, loadSettings, isRealDate, PARENT_CONSENTS,
   SCHOOL_YEARS, DISABILITY_TYPES, PLAYED_WHERE } from "./registrations.js";
-import { STATUS_NAMES, CONSENTS, CONTACT_KINDS, doneMessage, flagsFor, flagTags,
+import { STATUS_NAMES, CONSENTS, CONTACT_KINDS, doneMessage, flagsFor, flagTags, expectedSchoolYear,
   page, redirect, section, dl, field, area, select, yesNo, checks, notFound, notAllowed, noAccess, badRequest,
   errorNotice, teamLabel, h, multiline, cap, answer, tel, mail, fmtDate, todayISO, ageOn } from "./admin-ui.js";
 import { loadRecord, recordValues, formValues, parseList, flatten, changedLabels,
@@ -234,6 +234,14 @@ async function playerRecord(env, official, id, url) {
       ${updates.results.map((u) => `<a href="${recordPath(u.id)}/compare">form of ${h(fmtDate(u.created_at))}</a>`).join(", ")}.</p>`);
   }
   if (p.leaves_on < today) notices.push(`<p class="notice">Aged out of the junior section on ${h(fmtDate(p.leaves_on))}.</p>`);
+  const signed = String(p.parent_signed_date || p.created_at).slice(0, 10);
+  const expectedYear = expectedSchoolYear(p.child_dob, signed);
+  if (expectedYear !== p.school_year) {
+    notices.push(`<p class="notice notice-warn"><strong>School year:</strong> the form says <strong>${h(p.school_year)}</strong>,
+      but a child born ${h(fmtDate(p.child_dob))} was in <strong>${h(expectedYear)}</strong> when the form was signed
+      (${h(fmtDate(signed))}). Usually the form is wrong: correct it with <a href="${recordPath(id)}/edit">Edit details</a>.
+      If the child really is a year ahead of or behind their age group at school, set their leaving date by hand below.</p>`);
+  }
 
   const contactBlocks = contacts.results.map((c) => section(CONTACT_KINDS[c.kind] || c.kind, dl([
     ["Name", h(c.name)],
@@ -710,7 +718,7 @@ function editForm(status, official, p, f, teams, errors, updatedAt) {
       ${section("Child", grid(
         field("child_name", "Full name", v("child_name"), { required: true }),
         field("child_dob", "Date of birth", v("child_dob"), { type: "date", required: true }),
-        select("school_year", "School year (as entered by the parent)", SCHOOL_YEARS, v("school_year"), { blank: "Choose…" }),
+        select("school_year", "School year when the form was signed", SCHOOL_YEARS, v("school_year"), { blank: "Choose…" }),
       ))}
 
       ${section("Parent / legal guardian", grid(

@@ -40,8 +40,10 @@ export async function feesPage(env, official, url) {
   const today = todayISO();
 
   const rows = shown.map((f) => {
-    const form = `fee-${f.id}`;
-    return `<tr id="${form}"${f.player_status === "left" ? ' class="row-left"' : ""}>
+    // The row's id is the anchor the page returns to; the form needs a different id,
+    // or the browser links the inputs (form="...") to the row and sends nothing.
+    const form = `fee-form-${f.id}`;
+    return `<tr id="fee-${f.id}"${f.player_status === "left" ? ' class="row-left"' : ""}>
       <td>${isAdmin ? `<a href="/admin/players/${f.player_id}">${h(f.child_name)}</a>` : h(f.child_name)}
         ${f.player_status !== "active" ? `<span class="tag">${h(STATUS_NAMES[f.player_status] || f.player_status)}</span>` : ""}</td>
       <td>${teamLabel(f.team, extras.get(f.player_id))}</td>
