@@ -99,3 +99,7 @@ body.admin { background: var(--green-50); color: var(--ink); font-family: "Inter
 .action-card-done p { margin: 0; }
 .admin-subhead { margin: 2rem 0 .75rem; }
 .player-filters input[type="search"] { font: inherit; padding: .45rem .55rem; border: 1px solid #c9d6cc; border-radius: 6px; min-width: 14rem; }
+
+/* Officials: team boxes only while the role is Coach (browsers without :has() just keep showing them) */
+.staff-teams { grid-column: 1 / -1; }
+.staff-form:has(select[name="role"] option:checked:not([value="coach"])) .staff-teams { display: none; }

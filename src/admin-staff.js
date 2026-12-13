@@ -115,7 +115,7 @@ export async function teamsAction(env, official, form) {
 
 export async function staffPage(env, official, url, errors = [], status = 200, entered = {}) {
   const [staff, links, teams] = await Promise.all([
-    env.DB.prepare("SELECT email, name, role, added_at FROM staff ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'welfare' THEN 1 WHEN 'treasurer' THEN 2 ELSE 3 END, lower(name)").all(),
+    env.DB.prepare("SELECT email, name, role, added_at, access_confirmed_at FROM staff ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'welfare' THEN 1 WHEN 'treasurer' THEN 2 ELSE 3 END, lower(name)").all(),
     env.DB.prepare("SELECT staff_email, team FROM staff_teams").all(),
     activeTeams(env.DB),
   ]);
@@ -137,12 +137,17 @@ export async function staffPage(env, official, url, errors = [], status = 200, e
     return `<section class="admin-card staff-card">
       <h2>${h(s.name)}${me ? ' <span class="tag">You</span>' : ""}</h2>
       <p class="small muted">${h(s.email)} · added ${h(fmtDate(s.added_at))}</p>
-      <form method="post" action="/admin/staff">
+      ${s.access_confirmed_at ? "" : `<form method="post" action="/admin/staff" class="admin-inline">
+        <span class="tag tag-warn">Not yet added in Cloudflare</span>
+        <input type="hidden" name="action" value="confirm-access"><input type="hidden" name="email" value="${h(s.email)}">
+        <input type="hidden" name="back" value="/admin/staff">
+        <button class="btn btn-sm btn-outline-green">Added in Cloudflare</button></form>`}
+      <form method="post" action="/admin/staff" class="staff-form">
         <input type="hidden" name="action" value="save"><input type="hidden" name="email" value="${h(s.email)}">
         <div class="af-grid">
           ${field("name", "Name", s.name, { required: true })}
           ${select("role", "Role", roles, s.role)}
-          ${checks("team", "Teams (coaches only: they see these teams' players)", options, mine)}
+          <div class="staff-teams">${checks("team", "Teams (they see these teams' players)", options, mine)}</div>
         </div>
         <div class="admin-buttons"><button class="btn btn-sm btn-green">Save</button></div>
       </form>
@@ -165,13 +170,15 @@ export async function staffPage(env, official, url, errors = [], status = 200, e
       <p class="small">Signing in needs <strong>two steps</strong>: add them here, <strong>and</strong> add the same email to the
         Cloudflare Access login list for this site (Cloudflare dashboard → Zero Trust → Access controls → Applications →
         click "Officials" in the Policies column → Edit → add the email under Include → Save). Removing someone also needs both.</p>
-      <form method="post" action="/admin/staff">
+      <form method="post" action="/admin/staff" class="staff-form">
         <input type="hidden" name="action" value="add">
         <div class="af-grid">
           ${field("name", "Name", entered.name || "", { required: true })}
           ${field("email", "Email (the one they'll sign in with)", entered.email || "", { type: "email", required: true, max: 254 })}
           ${select("role", "Role", roles, entered.role || "coach")}
-          ${checks("team", "Teams (coaches only)", teams, entered.teams || [])}
+          <div class="staff-teams">${checks("team", "Teams (they see these teams' players)", teams, entered.teams || [])}</div>
+          <label class="af-check af-wide"><input type="checkbox" name="access_added" value="yes"${entered.accessAdded ? " checked" : ""}>
+            I've already added this email to the Cloudflare Officials policy</label>
         </div>
         <div class="admin-buttons"><button class="btn btn-sm btn-green">Add official</button></div>
       </form>
@@ -210,16 +217,30 @@ export async function staffAction(env, official, form) {
   if (action === "add") {
     if (!EMAIL_RE.test(email) || email.length > 254) errors.push("Please enter a valid email address.");
     else if (existing) errors.push(`${email} is already on the list.`);
-    if (errors.length) return back(errors, { name, email, role, teams: chosen });
+    const accessAdded = form.get("access_added") === "yes";
+    if (errors.length) return back(errors, { name, email, role, teams: chosen, accessAdded });
     await db.batch([
-      db.prepare("INSERT INTO staff (email, name, role) VALUES (?, ?, ?)").bind(email, name, role),
+      accessAdded
+        ? db.prepare("INSERT INTO staff (email, name, role, access_confirmed_at, access_confirmed_by) VALUES (?, ?, ?, datetime('now'), ?)")
+          .bind(email, name, role, official.email)
+        : db.prepare("INSERT INTO staff (email, name, role) VALUES (?, ?, ?)").bind(email, name, role),
       ...teams.map((t) => db.prepare("INSERT INTO staff_teams (staff_email, team) VALUES (?, ?)").bind(email, t)),
-      auditStatement(env, official, "create", null, `official added: ${email} (${ROLE_NAMES[role]}${teams.length ? `; teams ${teams.join(", ")}` : ""})`),
+      auditStatement(env, official, "create", null, `official added: ${email} (${ROLE_NAMES[role]}${teams.length ? `; teams ${teams.join(", ")}` : ""})` +
+        (accessAdded ? "; already added in Cloudflare" : "")),
     ]);
-    return redirect("/admin/staff", "staffadded");
+    return redirect("/admin/staff", accessAdded ? "staffaddedboth" : "staffadded");
   }
 
   if (!existing) return back(["That official is no longer on the list. The list below is up to date."]);
+
+  // Confirm their email is on the Cloudflare Access Officials policy (from the Actions page or here).
+  if (action === "confirm-access") {
+    const to = form.get("back") === "/admin" ? "/admin" : "/admin/staff";
+    const res = await db.prepare(`UPDATE staff SET access_confirmed_at = datetime('now'), access_confirmed_by = ?
+      WHERE email = ? AND access_confirmed_at IS NULL`).bind(official.email, existing.email).run();
+    if (res.meta.changes) await audit(env, official, "update", null, `official ${existing.email}: confirmed added in Cloudflare`);
+    return redirect(to, "accessconfirmed");
+  }
 
   if (action === "save") {
     if (errors.length) return back(errors);

@@ -3,7 +3,7 @@
 //   /admin/players  Players: every child, with search and filters
 // Both are read only; each child links to their record, where the changes are made.
 
-import { STATUS_NAMES, FLAGS, doneMessage, flagsFor, flagTags, page, teamLabel,
+import { ROLE_NAMES, STATUS_NAMES, FLAGS, doneMessage, flagsFor, flagTags, page, teamLabel,
   h, tel, fmtDate, todayISO, ageOn } from "./admin-ui.js";
 import { audit, allTeams, extraTeamsMap } from "./admin-data.js";
 import { loadSettings } from "./registrations.js";
@@ -46,11 +46,12 @@ export async function actionsPage(env, official, url) {
   const today = todayISO();
   const [players, extras, settings] = await Promise.all([loadPlayers(db), extraTeamsMap(db), loadSettings(db)]);
   const season = settings.current_season;
-  const [unpaid, admins] = isAdmin ? await Promise.all([
+  const [unpaid, admins, pendingAccess] = isAdmin ? await Promise.all([
     db.prepare(`SELECT p.id, p.child_name, p.team, p.parent_name, p.mobile FROM fees f JOIN players p ON p.id = f.player_id
       WHERE f.season = ? AND f.status = 'unpaid' AND p.status = 'active' ORDER BY lower(p.child_name), p.id`).bind(season).all(),
     db.prepare("SELECT count(*) AS n FROM staff WHERE role = 'admin'").first(),
-  ]) : [null, null];
+    db.prepare("SELECT email, name, role, added_at FROM staff WHERE access_confirmed_at IS NULL ORDER BY added_at").all(),
+  ]) : [null, null, null];
   await audit(env, official, "view", null, "actions page");
 
   const names = Object.fromEntries(players.map((p) => [p.id, p.child_name]));
@@ -84,6 +85,20 @@ export async function actionsPage(env, official, url) {
   const unconfirmed = withFlag("unconfirmed");
   const photo = withFlag("photo");
 
+  // Officials added here but not yet confirmed as added to the Cloudflare Officials policy (admins only).
+  const accessCard = isAdmin ? card("Officials not yet added in Cloudflare", pendingAccess.results.length, `
+    <thead><tr><th>Official</th><th>Role</th><th>Added</th><th></th></tr></thead>
+    <tbody>${pendingAccess.results.map((s) => `<tr>
+      <td>${h(s.name)}<br><span class="small muted">${h(s.email)}</span></td>
+      <td>${h(ROLE_NAMES[s.role] || s.role)}</td><td>${h(fmtDate(s.added_at))}</td>
+      <td><form method="post" action="/admin/staff" class="admin-inline">
+        <input type="hidden" name="action" value="confirm-access"><input type="hidden" name="email" value="${h(s.email)}">
+        <input type="hidden" name="back" value="/admin">
+        <button class="btn btn-sm btn-outline-green">Added in Cloudflare</button></form></td></tr>`).join("")}</tbody>`,
+    { note: `They can't sign in until their email is on the Cloudflare <strong>Officials</strong> policy (Cloudflare dashboard → Zero Trust →
+      Access controls → Applications → click "Officials" in the Policies column → Edit → add the email under Include → Save).
+      Once you've done that, press <strong>Added in Cloudflare</strong>.` }) : "";
+
   const others = [
     card("Aged out but still active", agedOut.length, simple(agedOut, "<th>Left junior section</th>", (p) => `<td>${h(fmtDate(p.leaves_on))}</td>`),
       { note: "Their leaving date has passed. Open each one and use <strong>Mark as left</strong> (or set the leaving date by hand if they're staying on a year)." }),
@@ -93,11 +108,12 @@ export async function actionsPage(env, official, url) {
       { note: "Ask the parent whether anything has changed, then use <strong>Mark confirmed today</strong> on the record (or edit what has changed)." }),
     card("Now 12+: needs the player's own photo consent", photo.length, simple(photo),
       { note: "Players aged 12–16 give their own photo consent. Ask at the next check, then record it with <strong>Edit details</strong>." }),
+    accessCard,
   ];
   const adminWarning = isAdmin && admins.n < 2
     ? `<p class="notice notice-warn">There is only one admin. <a href="/admin/staff">Add a second</a>, so the club is never locked out.</p>` : "";
 
-  const total = newForms.length + (isAdmin ? unpaid.results.length : 0) + agedOut.length + noTeam.length + unconfirmed.length + photo.length;
+  const total = newForms.length + (isAdmin ? unpaid.results.length + pendingAccess.results.length : 0) + agedOut.length + noTeam.length + unconfirmed.length + photo.length;
   return page(200, "Actions", official, `
     ${doneMessage(url)}
     <h1>Actions</h1>

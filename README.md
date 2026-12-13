@@ -73,7 +73,7 @@ Server code for `/admin`:
 - `src/admin-activity.js` – the Activity page (audit log) and each record's activity list
 - `src/admin-ui.js`, `src/admin-data.js`, `src/records.js` – shared page, database and record helpers
 
-Adding an official takes two steps: the Officials screen, **and** the Cloudflare Access login list for the site (Cloudflare dashboard → Zero Trust → Access controls → Applications → click **Officials** in the Policies column → Edit → add the email under Include → Save). The dev site's Access application is `dev-khcc-pilot`; its policy is called Officials.
+Adding an official takes two steps: the Officials screen, **and** the Cloudflare Access login list for the site (Cloudflare dashboard → Zero Trust → Access controls → Applications → click **Officials** in the Policies column → Edit → add the email under Include → Save). The dev site's Access application is `dev-khcc-pilot`; its policy is called Officials. Until someone presses **Added in Cloudflare** (or ticks "already added" when adding them), the new official is listed on the Actions page as a reminder.
 
 Server code is in `src/`, database changes in `migrations/`. The plan is in `docs/registration-database-schema.md`.
 

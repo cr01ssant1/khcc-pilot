@@ -46,7 +46,9 @@ const DONE_MESSAGES = {
   teamrenamed: "Team renamed. Players and coaches linked to it have moved with it.",
   teamretired: "Team retired. Players keep it, but it can't be chosen any more.",
   teamrestored: "Team brought back.",
-  staffadded: "Official added. Now add their email to the Cloudflare Access login list for this site too, or they won't be able to sign in.",
+  staffadded: "Official added. Now add their email to the Cloudflare Officials policy too, or they won't be able to sign in, then press \u201cAdded in Cloudflare\u201d (here or on the Actions page).",
+  staffaddedboth: "Official added. They can sign in now.",
+  accessconfirmed: "Marked as added in Cloudflare.",
   staffsaved: "Official's details saved.",
   staffremoved: "Official removed: they can no longer see anything here. Also take their email off the Cloudflare Access login list, to free their seat.",
 };
