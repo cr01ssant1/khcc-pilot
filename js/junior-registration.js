@@ -245,6 +245,7 @@
     // Lock the answers so the printed copy matches what was submitted.
     form.inert = true;
     form.classList.add("submitted");
+    document.getElementById("reg-needs").hidden = true;
     done.hidden = false;
     done.scrollIntoView({ behavior: "smooth", block: "start" });
     done.focus({ preventScroll: true });

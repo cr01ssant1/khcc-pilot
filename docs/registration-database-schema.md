@@ -26,7 +26,8 @@ When we build it, the SQL below becomes the first migration file (`migrations/00
   - Example: born October 2010 → Year 11 in 2026/27 → plays summer 2027 → aged out 31 October 2027.
 - **31 October** is a setting (`age_out_day` in the `settings` table), not code. It's set well after the season ends so nobody is cut off mid-season. The club can move it.
 - **The form accepts a child only if their leaving date hasn't passed yet.** That replaces the current "under 18" check.
-- **Admin override:** for a child who is a year ahead or behind at school, an admin can set the leaving date by hand. The record flags when the school year the parent entered doesn't match the date of birth, so these cases get spotted.
+- **Admin override:** for a child who is a year ahead or behind at school, an admin can set the leaving date by hand.
+- **School year is for information only.** It isn't checked against the date of birth (decided December 2026): it doesn't matter if a parent's answer is a year out.
 - **"Aged out"** shows on the record automatically once the leaving date passes. An admin can also mark a child as **left** on a date. Either one starts the retention clock.
 
 ### Player's own consent
@@ -349,14 +350,14 @@ Layers 3–5 do the real work. Layers 1 and 2 cost almost nothing and stop the s
 1. **Stage 2 – saving forms (dev only).** D1 databases and tables, the submit Worker with all five spam checks, server-side checks, possible-duplicate flagging, fee row creation, the two emails (placeholder domain), and the form changes above. Saved test data is checked through Cloudflare's D1 console.
 2. **Stage 3 – officials' area.** Built in three parts:
    - **3a (built):** Access login (email code) on `/admin`, the server re-checks the Access token and the `staff` table, new forms list, all players, full record view for admins and the Welfare Officer, every view in the audit log. Read only. Coaches and the Treasurer see "coming soon".
-   - **3b (built):** reviewing new forms (approve with team / reject and delete), comparing and merging possible updates (or keeping them separate), editing every answer (same checks as the parent's form), "parent confirmed details" (phone / email / in person), marking left and undoing it, leaving-date override, flags (aged out, not confirmed in 12 months, 12+ without own photo consent, school year not matching date of birth, medical details to read). Changes are accepted only from the admin pages (Origin check), are refused if someone else saved the record in the meantime, and are written to the audit log in the same transaction. The team list in the dev database is a placeholder (All Stars, U9, U11, U13, U15, Girls); the real list comes with 3c.
+   - **3b (built):** reviewing new forms (approve with team / reject and delete), comparing and merging possible updates (or keeping them separate), editing every answer (same checks as the parent's form), "parent confirmed details" (phone / email / in person), marking left and undoing it, leaving-date override, flags (aged out, not confirmed in 12 months, 12+ without own photo consent, medical details to read; a school-year check was removed in December 2026). Changes are accepted only from the admin pages (Origin check), are refused if someone else saved the record in the meantime, and are written to the audit log in the same transaction. The team list in the dev database is a placeholder (All Stars, U9, U11, U13, U15, Girls); the real list comes with 3c.
    - **3c and 3d (built together):** Teams screen (add, rename, retire, bring back); Officials screen (add, change role, link coaches to teams, remove; never fewer than one admin; seat count out of 50 with a warning from 40; reminder to update the Access login list); "also plays for" extra teams on each record; coach's view (their teams' active players, full record including medical, read only); Fees for admins and the Treasurer (unpaid / paid / waived, date paid, note; by season, filter by status); "Start new season" for admins; logged CSV downloads. The Treasurer's start page is Fees; the coach's is My teams.
 
    Overall scope: Cloudflare Access login, role checks from the `staff` table, audit log, and admin screens:
    - new forms list, with a count of unreviewed forms
    - possible duplicates: compare and merge
    - player records: edit, confirm, mark left, leaving-date override
-   - flags: not confirmed in 12 months, now 12 (needs own consent), school year mismatch, turns 16 / aged out
+   - flags: not confirmed in 12 months, now 12 (needs own consent), turns 16 / aged out
    - teams and staff
    - fees and "start new season"
    - admin-only, logged downloads (no medical details unless the Welfare Officer is downloading)

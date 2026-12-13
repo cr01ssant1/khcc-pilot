@@ -58,7 +58,8 @@ export function doneMessage(url) {
 // ---- flags ---------------------------------------------------------------------------
 
 // What needs an official's attention on a record. p needs: status, leaves_on, child_dob,
-// school_year, parent_signed_date, created_at, last_confirmed_at, c_photo_child, has_medical.
+// last_confirmed_at, c_photo_child, has_medical. (The school year isn't checked: it's only
+// for information, so it doesn't matter if the parent's answer is a year out.)
 export function flagsFor(p, today) {
   const flags = [];
   const agedOut = p.leaves_on < today;
@@ -71,31 +72,11 @@ export function flagsFor(p, today) {
   if (p.status !== "left" && !agedOut && age >= 12 && age <= 16 && p.c_photo_child == null) {
     flags.push({ text: "Now 12+: needs own photo consent", warn: true });
   }
-  const signed = String(p.parent_signed_date || p.created_at).slice(0, 10);
-  const expected = expectedSchoolYear(p.child_dob, signed);
-  if (expected !== p.school_year) {
-    flags.push({ text: "School year doesn't match date of birth", warn: true,
-      title: `Entered ${p.school_year}; by date of birth they'd have been in ${expected} on ${fmtDate(signed)}` });
-  }
   return flags;
 }
 export const flagTags = (flags) => flags
   .map((f) => `<span class="tag${f.warn ? " tag-warn" : ""}"${f.title ? ` title="${h(f.title)}"` : ""}>${h(f.text)}</span>`)
   .join(" ");
-
-// England: the school year starts 1 September; a child starts Reception in the
-// September after they turn 4.
-export function expectedSchoolYear(dob, onDate) {
-  const [y, m] = dob.split("-").map(Number);
-  const [ty, tm] = onDate.split("-").map(Number);
-  const cohort = y + (m >= 9 ? 1 : 0);
-  const yearStart = ty - (tm < 9 ? 1 : 0);
-  const n = yearStart - cohort - 4;
-  if (n < 0) return "Pre-school";
-  if (n === 0) return "Reception";
-  if (n <= 11) return `Year ${n}`;
-  return "Left school";
-}
 
 // ---- page building -----------------------------------------------------------------
 
