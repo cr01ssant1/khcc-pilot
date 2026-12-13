@@ -300,11 +300,22 @@ address { font-style: normal; margin-bottom: 1rem; line-height: 1.7; }
   list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
 }
 .reg-needs > summary::-webkit-details-marker { display: none; }
-.reg-needs > summary::after { content: "+"; font-size: 1.3rem; line-height: 1; color: var(--green-700); }
-.reg-needs[open] > summary::after { content: "–"; }
+/* Closed: strong gold, so it stands out. Open: pale gold, so it still reads as the same box. */
+.reg-needs:not([open]) { background: var(--gold-400); border-left-color: var(--gold-500); }
+.reg-needs[open] { background: var(--gold-100); border-left-color: var(--gold-500); }
+.reg-needs:not([open]) > summary { color: var(--green-900); }
+.reg-needs:not([open]) > summary:hover { background: #ebc552; border-radius: var(--radius); }
+/* Arrow: points down when closed, up when open */
+.reg-needs > summary::after {
+  content: ""; width: .8rem; height: .8rem; flex: none; margin-right: .3rem;
+  border-right: 3px solid currentColor; border-bottom: 3px solid currentColor;
+  transform: translateY(-25%) rotate(45deg); transition: transform .15s ease;
+}
+.reg-needs[open] > summary::after { transform: translateY(25%) rotate(-135deg); }
+@media (prefers-reduced-motion: reduce) { .reg-needs > summary::after { transition: none; } }
 .reg-needs > summary:focus-visible { outline: 3px solid var(--gold-400); outline-offset: 2px; border-radius: var(--radius); }
 .reg-needs-body { padding: 0 1.3rem 1.1rem; }
-.reg-needs-body p { margin: 0 0 .5rem; color: var(--muted); }
+.reg-needs-body p { margin: 0 0 .5rem; color: var(--ink); }
 .reg-needs-body p:last-child { margin-bottom: 0; }
 
 .reg-form { display: grid; gap: 1.5rem; }
