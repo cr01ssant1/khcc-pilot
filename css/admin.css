@@ -89,3 +89,13 @@ body.admin { background: var(--green-50); color: var(--ink); font-family: "Inter
 .downloads li { margin: .35rem 0; }
 .admin-action-wide { grid-column: 1 / -1; }
 .nowrap { white-space: nowrap; }
+
+/* Actions and Players pages */
+.action-count { display: inline-block; min-width: 1.7rem; padding: .05rem .5rem; margin-left: .35rem; border-radius: 999px;
+  background: var(--gold-400); color: var(--green-900); font-family: "Inter", system-ui, sans-serif; font-size: .85rem; text-align: center; vertical-align: middle; }
+.action-count-0 { background: #e3ebe5; color: var(--muted); }
+.action-card-done { padding-top: .8rem; padding-bottom: .8rem; }
+.action-card-done h2 { margin-bottom: .2rem; }
+.action-card-done p { margin: 0; }
+.admin-subhead { margin: 2rem 0 .75rem; }
+.player-filters input[type="search"] { font: inherit; padding: .45rem .55rem; border: 1px solid #c9d6cc; border-radius: 6px; min-width: 14rem; }

@@ -2,6 +2,7 @@
 //   Stage 3a: sign-in, new forms list, all players, one record (read only).
 //   Stage 3b: reviewing new forms, merging possible updates, editing, confirming,
 //             marking left, leaving-date override, flags.
+//   Later: the Actions and Players pages (admin-lists.js), the Activity log (admin-activity.js).
 //   Stage 3c/3d: extra teams on a record (here); teams and officials (admin-staff.js),
 //             the coach's view (admin-coach.js), fees (admin-fees.js), downloads (admin-downloads.js).
 // Plan: docs/registration-database-schema.md (Reviewing new forms, Build stages, Who sees what).
@@ -26,6 +27,7 @@ import { coachHome, coachRecord } from "./admin-coach.js";
 import { feesPage, saveFee, newSeasonPage, startSeason } from "./admin-fees.js";
 import { downloadsPage, download } from "./admin-downloads.js";
 import { activityPage, playerActivity } from "./admin-activity.js";
+import { actionsPage, playersPage } from "./admin-lists.js";
 
 const FULL_VIEW_ROLES = ["admin", "welfare"];
 const CONFIRM_HOW = ["phone", "email", "in person"];
@@ -38,6 +40,7 @@ const POST_ACTIONS = { edit: saveEdit, approve, merge, separate, delete: deleteF
 
 // Other pages: path -> { roles allowed, GET page, POST action }.
 const PAGES = {
+  "/admin/players": { roles: ["admin", "welfare"], get: playersPage },
   "/admin/fees": { roles: ["admin", "treasurer"], get: feesPage, post: saveFee },
   "/admin/fees/new-season": { roles: ["admin"], get: newSeasonPage, post: startSeason },
   "/admin/teams": { roles: ["admin"], get: teamsPage, post: teamsAction },
@@ -92,7 +95,7 @@ export async function handleAdmin(request, env) {
   // The start page depends on the role.
   if (path === "/admin" || path === "/admin/") {
     if (method === "POST") return notAllowed(official);
-    if (fullView) return dashboard(env, official, url);
+    if (fullView) return actionsPage(env, official, url);
     if (role === "coach") return coachHome(env, official, url);
     return feesPage(env, official, url);   // treasurer
   }
@@ -137,69 +140,6 @@ function fromThesePages(request, url) {
 const recordPath = (id) => `/admin/players/${id}`;
 
 // ---- pages -------------------------------------------------------------------------
-
-async function dashboard(env, official, url) {
-  const { results: players } = await env.DB.prepare(`
-    SELECT p.id, p.created_at, p.status, p.team, p.leaves_on, p.child_name, p.child_dob, p.school_year,
-           p.parent_name, p.possible_duplicate_of, p.last_confirmed_at, p.c_photo_child, p.parent_signed_date,
-           ${HAS_MEDICAL} AS has_medical
-    FROM players p LEFT JOIN player_medical m ON m.player_id = p.id
-    ORDER BY lower(p.child_name), p.id`).all();
-  const extras = await extraTeamsMap(env.DB);
-  await audit(env, official, "view", null, "registrations list");
-
-  const today = todayISO();
-  const newForms = players.filter((p) => p.status === "new").sort((a, b) => b.id - a.id);
-  const names = Object.fromEntries(players.map((p) => [p.id, p.child_name]));
-  const updateOf = (p) => p.possible_duplicate_of
-    ? `<span class="tag tag-warn">Possible update of <a href="${recordPath(p.possible_duplicate_of)}">${h(names[p.possible_duplicate_of] || `#${p.possible_duplicate_of}`)}</a></span>`
-    : "";
-
-  const newRows = newForms.map((p) => `
-    <tr>
-      <td>${h(fmtDate(p.created_at))}</td>
-      <td><a href="${recordPath(p.id)}">${h(p.child_name)}</a> ${updateOf(p)}</td>
-      <td>${h(fmtDate(p.child_dob))} <span class="muted">(${ageOn(p.child_dob, today)})</span></td>
-      <td>${h(p.school_year)}</td>
-      <td>${h(p.parent_name)}</td>
-      <td>${flagTags(flagsFor(p, today))}</td>
-    </tr>`).join("");
-
-  const allRows = players.map((p) => `
-    <tr${p.status === "left" ? ' class="row-left"' : ""}>
-      <td><a href="${recordPath(p.id)}">${h(p.child_name)}</a> ${updateOf(p)}</td>
-      <td>${h(fmtDate(p.child_dob))} <span class="muted">(${ageOn(p.child_dob, today)})</span></td>
-      <td>${h(p.school_year)}</td>
-      <td>${teamLabel(p.team, extras.get(p.id))}</td>
-      <td>${h(STATUS_NAMES[p.status] || p.status)}</td>
-      <td>${h(fmtDate(p.leaves_on))}</td>
-      <td>${flagTags(flagsFor(p, today).filter((f) => f.text !== "Medical details to read"))}</td>
-    </tr>`).join("");
-
-  return page(200, "Junior registrations", official, `
-    ${doneMessage(url)}
-    <h1>Junior registrations</h1>
-    <p class="admin-summary"><strong>${newForms.length}</strong> new form${newForms.length === 1 ? "" : "s"} to review ·
-      <strong>${players.length}</strong> player${players.length === 1 ? "" : "s"} in total</p>
-
-    <section class="admin-card">
-      <h2>New forms</h2>
-      ${newForms.length ? `
-      <div class="table-wrap"><table>
-        <thead><tr><th>Received</th><th>Child</th><th>Date of birth (age)</th><th>School year</th><th>Parent / guardian</th><th>To note</th></tr></thead>
-        <tbody>${newRows}</tbody>
-      </table></div>` : `<p class="muted">No new forms.</p>`}
-    </section>
-
-    <section class="admin-card">
-      <h2>All players</h2>
-      ${players.length ? `
-      <div class="table-wrap"><table>
-        <thead><tr><th>Child</th><th>Date of birth (age)</th><th>School year</th><th>Team</th><th>Status</th><th>Leaves junior section</th><th>Flags</th></tr></thead>
-        <tbody>${allRows}</tbody>
-      </table></div>` : `<p class="muted">No registrations yet.</p>`}
-    </section>`);
-}
 
 async function playerRecord(env, official, id, url) {
   const p = await env.DB.prepare(`SELECT p.*, ${HAS_MEDICAL} AS has_medical
@@ -259,7 +199,7 @@ async function playerRecord(env, official, id, url) {
 
   return page(200, p.child_name, official, `
     ${doneMessage(url)}
-    <p class="crumbs"><a href="/admin">← All registrations</a></p>
+    <p class="crumbs"><a href="/admin/players">← Players</a> · <a href="/admin">Actions</a></p>
     <h1>${h(p.child_name)}</h1>
     <p class="admin-summary">Record #${p.id} · Received ${h(fmtDate(p.created_at))} · ${h(STATUS_NAMES[p.status] || p.status)}
       ${flags.length ? `<br>${flagTags(flags)}` : ""}</p>

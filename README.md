@@ -58,13 +58,14 @@ Needs Node.js. Once, after cloning: `npm install`.
 The officials' area is at `/admin` (http://127.0.0.1:8787/admin locally). On Cloudflare it's behind a Cloudflare Access login (email code); locally there's no login, so put `DEV_ADMIN_EMAIL=<your email>` in `.dev.vars` to act as that official. Officials must also be in the database's `staff` table. To try another role locally, add a test official to the local database and run `npx wrangler dev --infer-origin-from-routes=false --var DEV_ADMIN_EMAIL:<their email>`.
 
 What each role sees (details in the plan, *Who sees what*):
-- **Admin:** registrations, Fees, Teams, Officials, Downloads, Activity (the audit log).
-- **Welfare Officer:** registrations (including medical), Downloads.
+- **Admin:** Actions (the start page: new forms, unpaid fees, flags to sort out), Players (search and filters), Fees, Teams, Officials, Downloads, Activity (the audit log).
+- **Welfare Officer:** Actions (without fees), Players, records including medical, Downloads.
 - **Treasurer:** Fees and the fees download.
 - **Coach:** My teams, read only.
 
 Server code for `/admin`:
-- `src/admin.js` – routing, roles, and the player record pages (review, merge, edit, extra teams)
+- `src/admin.js` – routing, roles, and the player record pages (review, merge, edit, teams)
+- `src/admin-lists.js` – the Actions and Players pages
 - `src/admin-staff.js` – Teams and Officials screens
 - `src/admin-coach.js` – the coach's view
 - `src/admin-fees.js` – Fees and "start new season"

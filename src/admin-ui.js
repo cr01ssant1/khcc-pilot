@@ -57,21 +57,26 @@ export function doneMessage(url) {
 
 // ---- flags ---------------------------------------------------------------------------
 
-// What needs an official's attention on a record. p needs: status, leaves_on, child_dob,
+// What needs an official's attention on a record. p needs: status, team, leaves_on, child_dob,
 // last_confirmed_at, c_photo_child, has_medical. (The school year isn't checked: it's only
 // for information, so it doesn't matter if the parent's answer is a year out.)
+export const FLAGS = {
+  agedout: "Aged out",
+  medical: "Medical details to read",
+  unconfirmed: "Not confirmed in 12 months",
+  photo: "Now 12+: needs own photo consent",
+  noteam: "No team set",
+};
 export function flagsFor(p, today) {
   const flags = [];
+  const add = (key, warn = true) => flags.push({ key, text: FLAGS[key], warn });
   const agedOut = p.leaves_on < today;
-  if (agedOut) flags.push({ text: "Aged out" });
-  if (p.status === "new" && p.has_medical) flags.push({ text: "Medical details to read", warn: true });
-  if (p.status === "active" && String(p.last_confirmed_at).slice(0, 10) < addDays(today, -365)) {
-    flags.push({ text: "Not confirmed in 12 months", warn: true });
-  }
+  if (agedOut) add("agedout", false);
+  if (p.status === "new" && p.has_medical) add("medical");
+  if (p.status === "active" && String(p.last_confirmed_at).slice(0, 10) < addDays(today, -365)) add("unconfirmed");
   const age = ageOn(p.child_dob, today);
-  if (p.status !== "left" && !agedOut && age >= 12 && age <= 16 && p.c_photo_child == null) {
-    flags.push({ text: "Now 12+: needs own photo consent", warn: true });
-  }
+  if (p.status !== "left" && !agedOut && age >= 12 && age <= 16 && p.c_photo_child == null) add("photo");
+  if (p.status === "active" && !agedOut && !p.team) add("noteam");
   return flags;
 }
 export const flagTags = (flags) => flags
@@ -95,8 +100,8 @@ const SECURITY_HEADERS = {
 
 // Links at the top of every page, depending on the official's role.
 const NAV = {
-  admin: [["/admin", "Registrations"], ["/admin/fees", "Fees"], ["/admin/teams", "Teams"], ["/admin/staff", "Officials"], ["/admin/downloads", "Downloads"], ["/admin/activity", "Activity"]],
-  welfare: [["/admin", "Registrations"], ["/admin/downloads", "Downloads"]],
+  admin: [["/admin", "Actions"], ["/admin/players", "Players"], ["/admin/fees", "Fees"], ["/admin/teams", "Teams"], ["/admin/staff", "Officials"], ["/admin/downloads", "Downloads"], ["/admin/activity", "Activity"]],
+  welfare: [["/admin", "Actions"], ["/admin/players", "Players"], ["/admin/downloads", "Downloads"]],
   treasurer: [["/admin", "Fees"], ["/admin/downloads", "Downloads"]],
   coach: [["/admin", "My teams"]],
 };
